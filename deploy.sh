@@ -28,7 +28,8 @@ fi
 # HTTPS runs next to the site when STUDY_DOMAIN is in .env.
 domain=${STUDY_DOMAIN:-$(sed -n 's/^STUDY_DOMAIN=//p' .env | tail -n 1 | tr -d "\"' \r")}
 if [ -n "$domain" ]; then
-  docker compose --profile https up -d --build
+  docker compose --profile https up -d --build ||
+    fail "Could not start with HTTPS. If the message above says a port is already in use, another web server is using port 80 or 443. Stop that one, or remove STUDY_DOMAIN from .env."
 else
   docker compose --profile https rm -sf caddy >/dev/null 2>&1 || true
   docker compose up -d --build

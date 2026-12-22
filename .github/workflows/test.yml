@@ -40,8 +40,11 @@ jobs:
           docker compose exec -T study-desk python -c 'from compression import zstd'
       - name: Try HTTPS with a local certificate
         run: |
+          # Something on GitHub's machines sometimes uses port 443 already, so use another one here.
+          sudo ss -ltnp '( sport = :80 or sport = :443 )'
+          printf '%s\n' 'services:' '  caddy:' '    ports: !override ["8443:443"]' >compose.override.yaml
           echo 'STUDY_DOMAIN=localhost' >>.env
           ./deploy.sh
           password=$(sed -n 's/^STUDY_PASSWORD=//p' .env)
           docker compose port study-desk 8000 | grep -q '^127.0.0.1:'
-          curl -fsSk --retry 10 --retry-all-errors --retry-delay 2 -u "me:$password" https://localhost/ | grep -q 'Study Desk'
+          curl -fsSk --retry 10 --retry-all-errors --retry-delay 2 -u "me:$password" https://localhost:8443/ | grep -q 'Study Desk'
