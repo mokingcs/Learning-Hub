@@ -1,7 +1,5 @@
 #!/usr/bin/env sh
-# Start or update Study Desk with Docker.
-#   ./deploy.sh            build and start
-#   ./deploy.sh --update   pull the latest code first
+# Build and start Study Desk with Docker. To update, use ./update.sh.
 set -eu
 cd "$(dirname "$0")"
 
@@ -13,10 +11,6 @@ fail() {
 command -v docker >/dev/null 2>&1 || fail "Docker is not installed. See https://docs.docker.com/engine/install/"
 docker compose version >/dev/null 2>&1 || fail "The Docker Compose plugin is not installed."
 docker info >/dev/null 2>&1 || fail "Cannot reach Docker. Is it running? You may need sudo."
-
-if [ "${1:-}" = "--update" ]; then
-  git pull --ff-only
-fi
 
 # First run: create a password so the site is never open by accident.
 if ! grep -q '^STUDY_PASSWORD=.' .env 2>/dev/null; then

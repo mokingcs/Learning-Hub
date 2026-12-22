@@ -122,7 +122,7 @@ form.inline > :first-child { flex: 1; min-width: 160px; width: auto; }
 
 /* Flashcards */
 .flash { min-height: 180px; display: grid; place-items: center; padding: 24px 12px; border-radius: 14px; text-align: center;
-  background: color-mix(in srgb, var(--es) 9%, transparent); outline: none; }
+  background: color-mix(in srgb, var(--es) 9%, transparent); outline: none; position: relative; }
 .flash strong { font-size: clamp(32px, 6vw, 48px); line-height: 1.15; letter-spacing: -.022em; overflow-wrap: anywhere; }
 .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
 .option { display: flex; align-items: center; gap: 12px; min-height: 52px; text-align: left; }
@@ -175,7 +175,6 @@ input[type=checkbox].switch:checked::after { transform: translateX(18px); }
 .inline-row { display: flex; gap: 10px; }
 .letters { display: flex; flex-wrap: wrap; gap: 6px; }
 .letters button { min-width: 44px; padding: 6px; }
-.flash { position: relative; }
 .flash .speaker { display: none; position: absolute; right: 8px; bottom: 8px; }
 .can-speak .flash .speaker { display: grid; }
 .problem { color: var(--bad); font-size: 13px; }
