@@ -9,6 +9,7 @@ def load(name):
     return json.loads((CONTENT / name).read_text(encoding="utf-8"))
 
 
+@unittest.skipUnless((CONTENT / "c.json").exists() and (CONTENT / "spanish.json").exists(), "no lessons here")
 class ContentTest(unittest.TestCase):
     def assert_unique(self, values):
         self.assertEqual(sorted({v for v in values if values.count(v) > 1}), [], "these are in there twice")

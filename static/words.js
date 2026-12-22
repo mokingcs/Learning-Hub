@@ -156,6 +156,7 @@ function doneCard(unit) {
 
 function spanishScreen() {
   const { units } = data.content.spanish;
+  if (!units.length) return [header("Spanish", "No lessons yet", folderPicker("spanish")), ownCards("spanish"), materialCard("spanish")];
   if (!units.some((u) => u.id === view.unit)) {
     view.unit = (units.find((u) => u.words.some((w) => !isLearned(w))) || units[0]).id;
     view.question = null;

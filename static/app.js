@@ -475,6 +475,7 @@ function todayScreen() {
 
 function cScreen() {
   const { chapters } = data.content.c;
+  if (!chapters.length) return [header("C programming", "No lessons yet", folderPicker("c")), ownCards("c"), materialCard("c")];
   const chapter = chapters.find((c) => c.id === view.chapter) || nextChapter() || chapters[chapters.length - 1];
   view.chapter = chapter.id;
   const key = `c:${chapter.id}`;

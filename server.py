@@ -206,10 +206,12 @@ def next_card(db, item, day, last):
 
 def content():
     """Lessons are re-read on every request, so editing the JSON needs no restart."""
-    return {
-        name: json.loads((ROOT / "content" / f"{name}.json").read_text(encoding="utf-8"))
-        for name in ("spanish", "c")
-    }
+    empty = {"spanish": {"units": []}, "c": {"chapters": []}}
+    result = {}
+    for name, blank in empty.items():
+        path = ROOT / "content" / f"{name}.json"
+        result[name] = json.loads(path.read_text(encoding="utf-8")) if path.exists() else blank
+    return result
 
 
 def state(db, day):
