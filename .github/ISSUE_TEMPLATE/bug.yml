@@ -1,0 +1,46 @@
+name: Bug
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What goes wrong?
+      description: Say what you expected and what happened instead. A screenshot helps.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How do you make it happen?
+      placeholder: |
+        1. Open Journal
+        2. Click Save entry
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where?
+      options:
+        - Today
+        - Journal
+        - Spanish
+        - C programming
+        - My own subjects or folders
+        - Installing or updating
+        - Somewhere else
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser
+      placeholder: iPhone, Safari
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error message or server log
+      description: This is public, so leave out your password and the contents of .env. With Docker, run "docker compose logs --tail 50".
+      render: text

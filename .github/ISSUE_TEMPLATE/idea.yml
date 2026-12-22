@@ -1,0 +1,16 @@
+name: Idea
+description: Something new, or something that could be better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to be able to do?
+      placeholder: I want to rename a folder without deleting it first.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: How could it work?
+      description: Optional. A sketch or an example from another app is fine.
