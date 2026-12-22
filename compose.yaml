@@ -1,0 +1,13 @@
+services:
+  study-desk:
+    build: .
+    ports:
+      - "${STUDY_PORT:-8000}:8000"
+    environment:
+      STUDY_PASSWORD: "${STUDY_PASSWORD:-}"
+    volumes:
+      - study-data:/data
+    restart: unless-stopped
+
+volumes:
+  study-data:
