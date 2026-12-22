@@ -1,0 +1,48 @@
+name: Tests
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.9", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover -s tests -v
+      - name: Check the JavaScript for typing mistakes
+        run: for file in static/*.js; do node --check "$file"; done
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy, update a card, back up and restore
+        run: |
+          ./deploy.sh
+          password=$(sed -n 's/^STUDY_PASSWORD=//p' .env)
+          site() { curl -fsS -u "me:$password" "$@"; }
+          site -H 'Content-Type: application/json' -d '{"today":"2026-01-10","text":"Before"}' http://localhost:8000/api/tasks/add >/dev/null
+          site -o /tmp/backup.db http://localhost:8000/api/backup
+          site -H 'Content-Type: application/json' -d '{"today":"2026-01-10","text":"After"}' http://localhost:8000/api/tasks/add >/dev/null
+          ./restore.sh /tmp/backup.db
+          ./restore.sh
+          site 'http://localhost:8000/api/state?today=2026-01-10' >/tmp/state.json
+          grep -q Before /tmp/state.json
+          ! grep -q After /tmp/state.json
+          docker compose exec -T study-desk python -c 'from compression import zstd'
+      - name: Try HTTPS with a local certificate
+        run: |
+          echo 'STUDY_DOMAIN=localhost' >>.env
+          ./deploy.sh
+          password=$(sed -n 's/^STUDY_PASSWORD=//p' .env)
+          docker compose port study-desk 8000 | grep -q '^127.0.0.1:'
+          curl -fsSk --retry 10 --retry-all-errors --retry-delay 2 -u "me:$password" https://localhost/ | grep -q 'Study Desk'

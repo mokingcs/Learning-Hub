@@ -2,12 +2,30 @@ services:
   study-desk:
     build: .
     ports:
-      - "${STUDY_PORT:-8000}:8000"
+      # With a domain, only this computer reaches the plain HTTP port. Everyone else goes through Caddy.
+      - "${STUDY_DOMAIN:+127.0.0.1:}${STUDY_PORT:-8000}:8000"
     environment:
       STUDY_PASSWORD: "${STUDY_PASSWORD:-}"
+      STUDY_PROXY: "${STUDY_DOMAIN:+1}"
     volumes:
       - study-data:/data
     restart: unless-stopped
 
+  # HTTPS. deploy.sh starts this only when STUDY_DOMAIN is set.
+  caddy:
+    image: caddy:2
+    profiles: [https]
+    command: caddy reverse-proxy --from "${STUDY_DOMAIN:-localhost}" --to study-desk:8000
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy-data:/data
+    depends_on:
+      - study-desk
+    restart: unless-stopped
+
 volumes:
   study-data:
+  caddy-data:
