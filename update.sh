@@ -4,7 +4,17 @@
 set -eu
 cd "$(dirname "$0")"
 
-# Back up the database first, if the site is running.
+git fetch --quiet || { echo "Error: could not reach the repository." >&2; exit 1; }
+
+new=$(git rev-list --count 'HEAD..@{u}')
+running=$(docker compose ps -q --status running study-desk 2>/dev/null)
+
+if [ "$new" -eq 0 ] && [ -n "$running" ]; then
+  echo "Already on the latest version."
+  exit 0
+fi
+
+# Back up the database first, if the site is running on a version that is not the latest.
 if [ -n "$(docker compose ps -q --status running study-desk 2>/dev/null)" ]; then
   mkdir -p backups
   file="backups/study-$(date +%Y%m%d-%H%M%S).db"
