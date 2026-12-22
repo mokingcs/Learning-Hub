@@ -25,7 +25,15 @@ if ! grep -q '^STUDY_PASSWORD=.' .env 2>/dev/null; then
   echo "Created a password and saved it in .env: $password"
 fi
 
-docker compose up -d --build
+# HTTPS runs next to the site when STUDY_DOMAIN is in .env.
+domain=${STUDY_DOMAIN:-$(sed -n 's/^STUDY_DOMAIN=//p' .env | tail -n 1 | tr -d "\"' \r")}
+if [ -n "$domain" ]; then
+  docker compose --profile https up -d --build ||
+    fail "Could not start with HTTPS. If the message above says a port is already in use, another web server is using port 80 or 443. Stop that one, or remove STUDY_DOMAIN from .env."
+else
+  docker compose --profile https rm -sf caddy >/dev/null 2>&1 || true
+  docker compose up -d --build
+fi
 
 echo "Waiting for the site to start..."
 tries=0
@@ -38,6 +46,12 @@ until docker compose exec -T study-desk python -c \
   fi
   sleep 1
 done
+
+if [ -n "$domain" ]; then
+  echo "Study Desk is running. Open https://$domain and log in with any username and the password from .env."
+  echo "The first time, getting the certificate can take a minute. If it does not work: docker compose logs caddy"
+  exit 0
+fi
 
 address=$(docker compose port study-desk 8000)
 echo "Study Desk is running on port ${address##*:}."

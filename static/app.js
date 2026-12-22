@@ -1,152 +1,139 @@
 "use strict";
+// The screens and everything that talks to the server. Needs ui.js, words.js and timer.js.
 
 let data = null;
-// What is on screen but not saved: the current flashcard and the opened chapter.
-const view = { unit: null, card: null, answer: null, chapter: null, hint: false, deck: null };
+// What is on screen but not saved, such as the current flashcard and the opened chapter.
+const view = { unit: null, question: null, extra: null, review: null, chapter: null, hint: false, deck: null };
 
 const TINTS = ["var(--purple)", "var(--teal)", "var(--pink)", "var(--brown)"];
-const ICONS = {
-  today: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
-  journal: "M12 6c-2-1.5-5-2-9-2v14c4 0 7 .5 9 2 2-1.5 5-2 9-2V4c-4 0-7 .5-9 2zM12 6v14",
-  folder: "M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
-  language: "M21 11.5a8 8 0 0 1-8 7.5c-1.3 0-2.6-.3-3.7-.8L4 20l1.5-4.3A7.5 7.5 0 1 1 21 11.5z",
-  code: "M8 7l-5 5 5 5M16 7l5 5-5 5",
-  subject: "M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z",
-  chevron: "M9 6l6 6-6 6",
-  sidebar: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 4v16",
-  plus: "M12 5v14M5 12h14",
-  close: "M7 7l10 10M17 7L7 17",
-  file: "M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5",
-  cards: "M4 8h13v12H4zM8 4h12v12",
-  check: "M5 12.5l4.5 4.5L19 7",
-};
-
-// Builds an element. Text always goes in as text, never as HTML.
-function h(tag, props = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
-    if (value === null || value === undefined || value === false) continue;
-    if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
-    else if (key === "style") el.style.cssText = value;
-    else if (key in el && key !== "list") el[key] = value;
-    else el.setAttribute(key, value);
-  }
-  el.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
-  return el;
-}
-
-function icon(name, size = 20) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  const attributes = { viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor",
-    "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" };
-  for (const [key, value] of Object.entries(attributes)) svg.setAttribute(key, value);
-  path.setAttribute("d", ICONS[name]);
-  svg.append(path);
-  return svg;
-}
-
 const iso = (date) =>
   [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 const today = () => iso(new Date());
 const daysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d; };
 const duration = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`);
 
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const niceDate = (day) => new Date(`${day}T12:00`).toLocaleDateString("en", { weekday: "short", day: "numeric", month: "short" });
+const daysUntil = (day) => Math.round((new Date(`${day}T12:00`) - new Date(`${today()}T12:00`)) / 864e5);
+
+// Small settings that belong to this browser and not to your data.
+const saved = {
+  get(name, fallback) { try { return JSON.parse(localStorage.getItem(name)) ?? fallback; } catch { return fallback; } },
+  set(name, value) { localStorage.setItem(name, JSON.stringify(value)); },
+};
+
+// --- server and offline ---------------------------------------------------
+
 async function request(url, options) {
-  const response = await fetch(url, options);
+  let response;
+  try {
+    response = await fetch(url, options);
+  } catch {
+    setOffline(true);
+    throw Object.assign(new Error("there is no connection to the server"), { offline: true });
+  }
+  // The service worker marks answers that come from this device because the server is out of reach.
+  setOffline(response.headers.has("X-From-Cache"));
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error || `Server error ${response.status}`);
+  if (!response.ok) throw Object.assign(new Error(body.error || `Server error ${response.status}`), { status: response.status });
   return body;
 }
 
-const clearToast = () => document.querySelector(".toast")?.remove();
+const send = (action, body) => request(`/api/${action}`, {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+});
 
-function toast(message, className = "", role = "status") {
-  clearToast();
-  document.body.append(h("div", { className: `toast ${className}`, role }, message, iconButton("close", "Dismiss", clearToast)));
+let offline = false;
+function setOffline(value) {
+  offline = value;
+  const waiting = saved.get("waiting", []).length;
+  const label = document.getElementById("offline");
+  label.hidden = !offline && !waiting;
+  label.textContent = `${offline ? "Offline" : "Not sent yet"}${waiting ? ` · ${plural(waiting, "answer")} saved` : ""}`;
 }
-const showError = (error) => toast(`That did not work: ${error.message}`, "error", "alert");
+
+// Word answers given offline wait here, each with the day it was given.
+function keepForLater(body) {
+  saved.set("waiting", [...saved.get("waiting", []), body]);
+  applyAnswer(body);
+  setOffline(true);
+}
+
+// The same rules as grade() in server.py, so an offline review looks right.
+const INTERVALS = [0, 1, 3, 7, 14, 30];
+function applyAnswer({ word, typed, correct, today: day }) {
+  const table = typed ? data.typed : data.cards;
+  let row = table.find((c) => c.word === word);
+  if (!row) table.push(row = { word, box: 0, due: null, misses: 0 });
+  if (!data.days.includes(day)) data.days.push(day);
+  if (correct && row.due && row.due > day) return;
+  row.box = correct ? Math.min(row.box + 1, INTERVALS.length - 1) : 0;
+  if (!correct) row.misses++;
+  const due = new Date(`${day}T12:00`);
+  due.setDate(due.getDate() + INTERVALS[row.box]);
+  row.due = iso(due);
+}
+
+// One at a time and in order. Gives false when the server is still out of reach.
+let sending = null;
+function sendWaiting() {
+  sending ??= (async () => {
+    await null;  // so that `sending` is set before this can finish
+    try {
+      while (saved.get("waiting", []).length) {
+        const [first] = saved.get("waiting", []);
+        try {
+          data = await send("cards/answer", first);
+        } catch (error) {
+          if (error.status !== 400) return false;
+          showError(error);  // the server will never accept this one, so do not keep trying
+        }
+        saved.set("waiting", saved.get("waiting", []).slice(1));
+      }
+      return true;
+    } finally {
+      sending = null;
+      setOffline(offline);
+    }
+  })();
+  return sending;
+}
+
+async function load() {
+  const sent = await sendWaiting();
+  data = await request(`/api/state?today=${today()}`);
+  if (!sent) saved.get("waiting", []).forEach(applyAnswer);
+  render();
+}
 
 async function post(action, body = {}) {
+  const change = { ...body, today: today() };
   try {
-    data = await request(`/api/${action}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...body, today: today() }),
-    });
-    clearToast();
-    render();
-    return true;
+    if (!(await sendWaiting())) throw Object.assign(new Error("there is no connection to the server"), { offline: true });
+    data = await send(action, change);
   } catch (error) {
-    showError(error);
-    return false;
+    if (!error.offline || action !== "cards/answer") {
+      showError(error);
+      return false;
+    }
+    keepForLater(change);
   }
+  clearToast();
+  render();
+  return true;
 }
 
-const card = (title, side, ...children) =>
-  h("section", { className: "card" },
-    title && h("div", { className: "head" }, h("h2", {}, title), h("span", { className: "mute" }, side)),
-    ...children);
-const cols = (a, b) => h("div", { className: "cols" }, h("div", {}, a), h("div", {}, b));
-const header = (title, sub, side) => h("header", { className: "page-head" },
-  h("div", {}, h("h1", {}, title), h("div", { className: "mute" }, sub)), side);
-const bar = (part, total, color) => {
-  const percent = total ? Math.round((100 * part) / total) : 0;
-  return h("div", { className: "bar", role: "img", "aria-label": `${percent} percent` },
-    h("div", { style: `width:${percent}%;background:${color}` }));
-};
-const button = (label, onclick, className) => h("button", { type: "button", onclick, className }, label);
-const iconButton = (name, label, onclick) =>
-  h("button", { type: "button", onclick, className: "icon-button", title: label, "aria-label": label }, icon(name, 18));
-
-// A sheet that asks for a name (when `field` is set) or for a yes. Gives null when cancelled.
-function ask({ title, message, field, action, danger }) {
-  return new Promise((resolve) => {
-    const input = field && h("input", { required: true, maxLength: 60, placeholder: field, "aria-label": field, autocomplete: "off" });
-    let result = null;
-    const dialog = h("dialog", { "aria-label": title, onclose: () => { dialog.remove(); resolve(result); } },
-      h("form", {
-        onsubmit: (e) => {
-          e.preventDefault();
-          result = input ? input.value.trim() : true;
-          if (result) dialog.close();
-        },
-      },
-        h("h2", {}, title),
-        message && h("p", { className: "mute" }, message),
-        input,
-        h("div", { className: "actions" }, button("Cancel", () => dialog.close()),
-          h("button", { className: danger ? "danger" : "primary" }, action))));
-    document.body.append(dialog);
-    dialog.showModal();
-    input?.focus();
-  });
-}
-
-function checkRow(id, label, done, onchange, onremove) {
-  return h("div", { className: done ? "row done" : "row" },
-    h("input", { type: "checkbox", id, checked: done, onchange, "aria-label": `Done: ${label}` }),
-    h("span", { className: "grow" }, label),
-    iconButton("close", `Remove ${label}`, onremove));
-}
-
-function addForm(placeholder, submit) {
-  const input = h("input", { id: "add", placeholder, required: true, maxLength: 200, autocomplete: "off", "aria-label": placeholder });
-  return h("form", {
-    className: "inline",
-    onsubmit: async (e) => { e.preventDefault(); if (await submit(input.value)) document.getElementById("add")?.focus(); },
-  }, input, h("button", {}, "Add"));
+// Deletes a task or topic at once, with a few seconds to change your mind.
+async function removeWithUndo(table, row, name) {
+  if (!(await post(`${table}/delete`, { id: row.id }))) return;
+  toast(`Deleted ${name}.`, { seconds: 8, action: ["Undo", () => post(`${table}/restore`, row)] });
 }
 
 // --- data helpers ---------------------------------------------------------
 
-const allWords = () => data.content.spanish.units.flatMap((u) => u.words);
-const cardFor = (word) => data.cards.find((c) => c.word === word);
-const dueWords = () => allWords().filter((w) => cardFor(w.es) && cardFor(w.es).due <= today());
 const isDone = (key) => data.done.some((d) => d.key === key);
 const chaptersDone = () => data.content.c.chapters.filter((c) => isDone(`c:${c.id}`)).length;
 const nextChapter = () => data.content.c.chapters.find((c) => !isDone(`c:${c.id}`));
-const learned = (unit) => unit.words.filter((w) => (cardFor(w.es)?.box || 0) > 0).length;
 
 function streak() {
   const days = new Set(data.days);
@@ -170,8 +157,8 @@ const itemsIn = (folderId) => items().filter((i) => folderOf(i.id) === folderId)
 function progress(id) {
   if (id === "spanish") {
     const due = dueWords().length;
-    return { done: data.cards.filter((c) => c.box > 0).length, total: allWords().length, unit: "words",
-      next: due ? `${due} ${due === 1 ? "word" : "words"} to review` : "Practise words" };
+    return { done: learnedWords().length, total: allWords().length, unit: "words",
+      next: due ? `${plural(due, "word")} to review` : "Practise words", href: due ? "#review" : "#spanish" };
   }
   if (id === "c") {
     const chapter = nextChapter();
@@ -193,7 +180,7 @@ const cardTotals = (item) => decksOf(item).reduce((sum, d) => ({
   total: sum.total + d.total, learned: sum.learned + d.learned, due: sum.due + d.due, new: sum.new + d.new,
 }), { total: 0, learned: 0, due: 0, new: 0 });
 const amount = ({ done, total, unit }) => `${done} of ${total} ${unit}`;
-const badge = (i) => h("span", { className: "badge", style: `--tint:${i.color}` }, icon(i.icon));
+const itemBadge = (i) => badge(i.icon, i.color);
 
 function folderPicker(item) {
   const select = h("select", {
@@ -207,6 +194,11 @@ async function newSubject(folderId) {
   const name = await ask({ title: "New subject", field: "What do you want to learn?", action: "Add" });
   if (name && (await post("subjects/add", { name, folder_id: folderId }))) location.hash = `subject-${data.subjects.at(-1).id}`;
 }
+
+const rename = (action, row, title) => async () => {
+  const name = await ask({ title, field: "New name", value: row.name, action: "Rename" });
+  if (name && name !== row.name) post(action, { id: row.id, name });
+};
 
 async function newFolder() {
   const name = await ask({ title: "New folder", field: "Folder name", action: "Create" });
@@ -237,13 +229,12 @@ async function importFiles(item, files) {
     }
   }
   render();
-  toast(messages.join("\n"), failed ? "error" : "", failed ? "alert" : "status");
+  toast(messages.join("\n"), { error: failed });
 }
 
 function materialCard(item) {
-  const decks = decksOf(item);
+  const decks = decksOf(item).filter((d) => !d.own);
   const files = data.files.filter((f) => f.item === item);
-  const cards = cardTotals(item);
   const picker = h("input", {
     type: "file", multiple: true, hidden: true, accept: ".apkg,.pdf,.docx,.doc",
     onchange: () => { if (picker.files.length) importFiles(item, [...picker.files]); },
@@ -252,7 +243,7 @@ function materialCard(item) {
     if (await ask({ title: `Delete “${name}”?`, message, action: "Delete", danger: true })) post(action, { id });
   };
 
-  return card("Cards and files", cards.total ? `${cards.due} to review, ${cards.new} new` : "",
+  return card("Imported cards and files", "",
     decks.length + files.length
       ? h("div", {},
           decks.map((d) => h("div", { className: "row" }, icon("cards"),
@@ -265,9 +256,73 @@ function materialCard(item) {
               h("div", { className: "mute" }, `${fileSize(f.size)} · ${f.kind === "pdf" ? "Opens here" : "Downloads"}`)),
             iconButton("close", `Delete ${f.name}`, remove(f.name, "You can’t undo this.", "files/delete", f.id)))))
       : h("div", { className: "mute" }, "Import Anki decks (.apkg), PDFs and Word files."),
-    h("div", { className: "actions" },
-      cards.total > 0 && h("a", { className: "button primary", href: `#cards-${item}` }, "Practise cards"),
-      button("Import", () => picker.click()), picker));
+    h("div", { className: "actions" }, button("Import", () => picker.click()), picker));
+}
+
+// "question ; answer" or "question <tab> answer" on each line. Gives the cards, and the lines that are not one.
+function readCards(text) {
+  const cards = [], wrong = [];
+  for (const line of text.split("\n").map((l) => l.trim()).filter(Boolean)) {
+    const at = line.search(/[;\t]/);
+    const [front, back] = [line.slice(0, at).trim(), line.slice(at + 1).trim()];
+    if (at > 0 && front && back) cards.push({ front, back }); else wrong.push(line);
+  }
+  return { cards, wrong };
+}
+
+async function pasteCards(item) {
+  const box = h("textarea", { rows: 8, required: true, placeholder: "What is 1NF? ; Every value is atomic", "aria-label": "Cards" });
+  const problem = h("p", { className: "problem", role: "alert" });
+  const cards = await sheet({
+    title: "Paste cards", message: "One card on each line: question ; answer", body: [box, problem], action: "Add cards",
+    submit: () => {
+      const result = readCards(box.value);
+      problem.textContent = result.wrong.length ? `This line has no question or answer: ${result.wrong[0]}`
+        : result.cards.length > 500 ? "Add 500 cards at most in one go." : result.cards.length ? "" : "There are no cards yet.";
+      return problem.textContent ? null : result.cards;
+    },
+  });
+  if (cards && (await post("own/add", { item, cards }))) toast(`Added ${plural(cards.length, "card")}.`, { seconds: 8 });
+}
+
+async function editCard(own) {
+  const front = h("textarea", { rows: 2, required: true, maxLength: 2000, value: own.front });
+  const back = h("textarea", { rows: 3, required: true, maxLength: 2000, value: own.back });
+  const change = await sheet({
+    title: "Edit card", body: [field("Question", front), field("Answer", back)], action: "Save",
+    submit: () => (front.value.trim() && back.value.trim() ? { front: front.value, back: back.value } : null),
+  });
+  if (change) post("own/edit", { id: own.id, ...change });
+}
+
+function ownCards(item) {
+  const own = data.own.filter((c) => c.item === item);
+  const totals = cardTotals(item);
+  const front = h("input", { id: "own-front", required: true, maxLength: 2000, autocomplete: "off" });
+  const back = h("input", { id: "own-back", required: true, maxLength: 2000, autocomplete: "off" });
+  const remove = async (c) => {
+    if (await ask({ title: "Delete this card?", message: "Your progress on it is deleted too. You can’t undo this.", action: "Delete", danger: true })) {
+      post("own/delete", { id: c.id });
+    }
+  };
+  return card("My cards", totals.total ? `${totals.due} to review, ${totals.new} new` : "",
+    totals.total > 0 && h("a", { className: "button primary", href: `#cards-${item}` }, "Practise cards"),
+    h("form", {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        const typed = { front: front.value, back: back.value };
+        front.value = back.value = "";
+        if (await post("own/add", { item, cards: [typed] })) return document.getElementById("own-front")?.focus();
+        [front.value, back.value] = [typed.front, typed.back];
+      },
+    }, field("Question", front), field("Answer", back),
+      h("div", { className: "actions" }, h("button", {}, "Add card"), button("Paste many", () => pasteCards(item)))),
+    own.length > 0 && h("details", {
+      open: view.openCards === item, ontoggle: (e) => { view.openCards = e.target.open ? item : null; },
+    }, h("summary", {}, `Your own cards (${own.length})`), own.map((c) => h("div", { className: "row" },
+      h("div", { className: "grow" }, h("div", { className: "note" }, c.front), h("div", { className: "mute note" }, c.back)),
+      iconButton("edit", `Edit ${c.front}`, () => editCard(c)),
+      iconButton("close", `Delete ${c.front}`, () => remove(c))))));
 }
 
 async function loadCard(item) {
@@ -304,10 +359,9 @@ function cardsScreen(item) {
   if (loading) return [head];
   if (!current) {
     return [head, card(cards.total ? "Done for today" : "No cards yet", "",
-      h("p", { className: "mute" }, cards.total ? "Cards come back when it is time to review them." : "Import an Anki deck first."))];
+      h("p", { className: "mute" }, cards.total ? "Cards come back when it is time to review them." : "Type a card or import an Anki deck first."))];
   }
   const show = () => { view.deck.shown = true; render(); document.getElementById("good").focus(); };
-  const key = (n) => h("span", { className: "key", "aria-hidden": "true" }, n);
   return [head, h("section", { className: "card study", style: `--tint:${item.color}` },
     h("div", { className: "flash long" }, h("div", { className: "note" }, current.front),
       shown && h("div", { className: "note answer", role: "status" }, current.back)),
@@ -327,11 +381,11 @@ function folderScreen(folder) {
     outside.map((i) => h("option", { value: i.id }, i.name)));
 
   return [
-    header(folder.name, `${inside.length} ${inside.length === 1 ? "subject" : "subjects"}`),
+    header(folder.name, plural(inside.length, "subject"), null, rename("folders/rename", folder, "Rename folder")),
     inside.length
       ? h("div", { className: "tiles" }, inside.map((i) => {
           const p = progress(i.id);
-          return h("a", { className: "card tile", href: `#${i.id}` }, badge(i),
+          return h("a", { className: "card tile", href: `#${i.id}` }, itemBadge(i),
             h("div", {}, h("h2", {}, i.name), h("span", { className: "mute" }, amount(p))), bar(p.done, p.total, i.color));
         }))
       : h("p", { className: "mute" }, "This folder is empty."),
@@ -348,6 +402,32 @@ function folderScreen(folder) {
   ];
 }
 
+// "about 2 topics a day", or "about 1 topic every 3 days".
+function pace(left, days) {
+  if (!left) return "All topics done";
+  if (days < 1) return "Last chance to review";
+  return left >= days ? `About ${plural(Math.ceil(left / days), "topic")} a day` : days / left < 2 ? "About 1 topic a day"
+    : `About 1 topic every ${Math.floor(days / left)} days`;
+}
+
+function examsCard() {
+  const exams = data.subjects.filter((s) => s.exam && s.exam >= today()).sort((a, b) => a.exam.localeCompare(b.exam));
+  if (!exams.length) return null;
+  const planned = new Set(data.tasks.filter((t) => !t.done_day).map((t) => t.text));
+  return card("Exams", "", h("div", {}, exams.map((s) => {
+    const days = daysUntil(s.exam);
+    const open = data.topics.filter((t) => t.subject_id === s.id && !t.done_day);
+    const task = (t) => `${s.name}: ${t.name}`.slice(0, 200);
+    const next = open.find((t) => !planned.has(task(t)));
+    return h("div", { className: "row" },
+      h("div", { className: "grow" }, h("a", { href: `#subject-${s.id}` }, h("strong", {}, s.name)),
+        h("div", {}, `${days ? plural(days, "day") : "Today"}, ${plural(open.length, "topic")} left`),
+        h("div", { className: "mute" }, `${niceDate(s.exam)} · ${pace(open.length, days)}`)),
+      next && h("button", { type: "button", title: `Adds “${next.name}” to today’s plan`,
+        onclick: () => post("tasks/add", { text: task(next) }) }, "Plan next topic"));
+  })));
+}
+
 function todayScreen() {
   const tasks = data.tasks.filter((t) => !t.done_day || t.done_day === today());
   const week = [6, 5, 4, 3, 2, 1, 0].map((n) => {
@@ -361,9 +441,10 @@ function todayScreen() {
     header("Today", new Date().toLocaleDateString("en", { weekday: "long", day: "numeric", month: "long" })),
     cols(
       [
+        examsCard(),
         card("Continue learning", "", h("div", {}, items().map((i) => {
           const p = progress(i.id);
-          return h("a", { className: "row", href: `#${i.id}` }, badge(i),
+          return h("a", { className: "row", href: p.href || `#${i.id}` }, itemBadge(i),
             h("div", { className: "grow stack" },
               h("div", { className: "head" }, h("strong", {}, i.name), h("span", { className: "mute" }, amount(p))),
               bar(p.done, p.total, i.color),
@@ -371,101 +452,23 @@ function todayScreen() {
             icon("chevron", 16));
         }))),
         card("Today’s plan", `${tasks.filter((t) => t.done_day).length} of ${tasks.length} done`,
-          h("div", {}, tasks.map((t) => checkRow(`task-${t.id}`, t.text, !!t.done_day, () => post("tasks/toggle", { id: t.id }),
-            () => post("tasks/delete", { id: t.id })))),
+          h("div", {}, tasks.map((t) => checkRow({
+            id: `task-${t.id}`, label: t.text, done: !!t.done_day,
+            onchange: () => post("tasks/toggle", { id: t.id }),
+            onedit: (text) => post("tasks/edit", { id: t.id, text }),
+            onremove: () => removeWithUndo("tasks", t, t.text),
+          }))),
           addForm("What do you want to do today?", (text) => post("tasks/add", { text }))),
       ],
       [
-        card("Streak", "", h("div", { className: "big" }, `${streak()} ${streak() === 1 ? "day" : "days"}`),
+        timerCard(),
+        card("Streak", "", h("div", { className: "big" }, plural(streak(), "day")),
           h("div", { className: "mute" }, data.days.includes(today()) ? "You studied today." : "Study something today to keep it going.")),
         card("Last 7 days", duration(week.reduce((s, d) => s + d.minutes, 0)),
           h("div", { className: "week" }, week.map((d) => h("div", { title: duration(d.minutes) },
             h("i", { className: d.minutes ? "some" : "", style: `height:${Math.round((100 * d.minutes) / most)}px` }),
             h("span", { className: "mute" }, d.name)))),
           h("div", { className: "mute" }, "From the minutes in your journal")),
-      ]),
-  ];
-}
-
-function shuffle(list) {
-  for (let i = list.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [list[i], list[j]] = [list[j], list[i]];
-  }
-  return list;
-}
-
-// Due words come first, then new ones, then anything from the unit.
-function pickCard() {
-  const unit = data.content.spanish.units.find((u) => u.id === view.unit);
-  const last = view.card?.word.es;
-  const pools = [
-    unit.words.filter((w) => cardFor(w.es) && cardFor(w.es).due <= today()),
-    unit.words.filter((w) => !cardFor(w.es)),
-    unit.words,
-  ].map((pool) => pool.filter((w) => w.es !== last));
-  const pool = pools.find((p) => p.length);
-  const word = pool[Math.floor(Math.random() * pool.length)];
-  const wrong = shuffle(unit.words.filter((w) => w.en !== word.en)).slice(0, 3);
-  view.card = { word, options: shuffle([word, ...wrong].map((w) => w.en)) };
-  view.answer = null;
-}
-
-async function answer(option) {
-  if (view.answer !== null) return;
-  view.answer = option;
-  const { word } = view.card;
-  if (!(await post("cards/answer", { word: word.es, correct: option === word.en }))) view.answer = null;
-  document.getElementById("next")?.focus();
-}
-
-function nextWord() {
-  pickCard();
-  render();
-  document.getElementById("word").focus();
-}
-
-function spanishScreen() {
-  const { units } = data.content.spanish;
-  if (!units.some((u) => u.id === view.unit)) {
-    view.unit = (units.find((u) => learned(u) < u.words.length) || units[0]).id;
-    view.card = null;
-  }
-  if (!view.card) pickCard();
-  const { word, options } = view.card;
-  const tricky = data.cards.filter((c) => c.misses > 0).sort((a, b) => b.misses - a.misses).slice(0, 5);
-  const answered = view.answer !== null;
-
-  return [
-    header("Spanish", units.find((u) => u.id === view.unit).title, folderPicker("spanish")),
-    cols(
-      [
-        card("Flashcards", "What does it mean?",
-          h("div", { className: "flash", id: "word", tabIndex: -1 }, h("strong", { lang: "es" }, word.es)),
-          h("div", { className: "options" }, options.map((o, i) => {
-            const mark = !answered ? null : o === word.en ? "right" : o === view.answer ? "wrong" : null;
-            return h("button", { type: "button", className: `option ${mark || ""}`, disabled: answered, onclick: () => answer(o) },
-              mark ? icon(mark === "right" ? "check" : "close", 22) : h("span", { className: "key", "aria-hidden": "true" }, String(i + 1)), o);
-          })),
-          h("div", { className: "result" },
-            answered
-              ? h("div", { role: "status" }, view.answer === word.en ? "Correct!" : `Not quite. It means “${word.en}”.`)
-              : h("div", { className: "mute" }, "Pick an answer", h("span", { className: "keys-hint" }, ", or press 1 to 4")),
-            answered && h("button", { type: "button", id: "next", className: "primary", onclick: nextWord }, "Next word"))),
-        card("Your path", "", h("div", {}, units.map((u) => h("button", {
-          type: "button", className: "row", "aria-current": u.id === view.unit ? "true" : null,
-          onclick: () => { view.unit = u.id; view.card = null; render(); scrollTo(0, 0); },
-        }, h("span", { className: "grow" }, u.title),
-          h("span", { className: "mute" }, `${learned(u)} of ${u.words.length}`), icon("chevron", 16))))),
-      ],
-      [
-        card("Words learned", "", h("div", { className: "big" }, String(data.cards.filter((c) => c.box > 0).length)),
-          h("div", { className: "mute" }, `${dueWords().length} due for review today.`)),
-        card("Tricky for you", "", tricky.length
-          ? h("div", {}, tricky.map((c) => h("div", { className: "row" },
-              h("span", { className: "grow", lang: "es" }, c.word), h("span", { className: "mute" }, `missed ${c.misses}×`))))
-          : h("div", { className: "mute" }, "Words you miss show up here.")),
-        materialCard("spanish"),
       ]),
   ];
 }
@@ -493,7 +496,7 @@ function cScreen() {
           type: "button", className: "row", "aria-current": c.id === chapter.id ? "true" : null,
           onclick: () => { view.chapter = c.id; view.hint = false; render(); scrollTo(0, 0); },
         }, h("span", { className: "grow" }, `${i + 1}. ${c.title}`),
-          isDone(`c:${c.id}`) ? h("span", { className: "mute" }, "Done") : icon("chevron", 16))))), materialCard("c")]),
+          isDone(`c:${c.id}`) ? h("span", { className: "mute" }, "Done") : icon("chevron", 16))))), ownCards("c"), materialCard("c")]),
   ];
 }
 
@@ -506,10 +509,32 @@ function exportNotes() {
   URL.revokeObjectURL(url);
 }
 
+// The fields of a journal entry, for a new one and to change an old one.
+function entryFields({ subject = "Spanish", minutes = 25, note = "" }) {
+  const names = [...new Set([...subjectNames(), subject])];  // the subject may be deleted by now
+  const fields = {
+    subject: h("select", {}, names.map((n) => h("option", {}, n))),
+    minutes: h("input", { type: "number", min: 0, max: 1440, value: String(minutes), required: true }),
+    note: h("textarea", { rows: 4, required: true, maxLength: 4000, placeholder: "In your own words", value: note }),
+  };
+  fields.subject.value = subject;
+  return { fields, values: () => Object.fromEntries(Object.entries(fields).map(([k, input]) => [k, input.value])) };
+}
+
+async function editEntry(entry) {
+  const { fields, values } = entryFields(entry);
+  const day = h("input", { type: "date", required: true, value: entry.day });
+  const change = await sheet({
+    title: "Edit entry", action: "Save", submit: () => ({ ...values(), day: day.value }),
+    body: [field("Subject", fields.subject), field("Day", day), field("Minutes", fields.minutes), field("Note", fields.note)],
+  });
+  if (change) post("journal/edit", { id: entry.id, ...change });
+}
+
 function journalScreen() {
-  const subject = h("select", {}, subjectNames().map((n) => h("option", {}, n)));
-  const minutes = h("input", { type: "number", min: 0, max: 1440, value: "25", required: true });
-  const note = h("textarea", { rows: 4, required: true, maxLength: 4000, placeholder: "In your own words" });
+  // Filled in when you stopped the timer, until you save.
+  const timed = saved.get("timed", null);
+  const { fields, values } = entryFields(timed || {});
   const totals = {};
   for (const j of data.journal.filter((j) => j.day.startsWith(today().slice(0, 7)))) {
     totals[j.subject] = (totals[j.subject] || 0) + j.minutes;
@@ -520,18 +545,20 @@ function journalScreen() {
     header("Journal", "Everything you have learned, in one place"),
     cols(
       [
-        card("What did you learn?", "", h("form", {
-          onsubmit: (e) => {
+        card("What did you learn?", timed ? "Filled in by the timer" : "", h("form", {
+          onsubmit: async (e) => {
             e.preventDefault();
-            post("journal/add", { subject: subject.value, minutes: minutes.value, note: note.value });
+            saved.set("timed", null);
+            if (!(await post("journal/add", values()))) saved.set("timed", timed);
           },
-        }, h("label", {}, "Subject", subject), h("label", {}, "Minutes", minutes), h("label", {}, "Note", note),
+        }, field("Subject", fields.subject), field("Minutes", fields.minutes), field("Note", fields.note),
           h("button", { className: "primary" }, "Save entry"))),
         card("History", "Newest first", data.journal.length
           ? h("div", {}, data.journal.map((j) => h("div", { className: "row" },
               h("div", { className: "grow" },
                 h("div", { className: "mute" }, `${j.subject} · ${j.day} · ${j.minutes} min`),
                 h("div", { className: "note" }, j.note)),
+              iconButton("edit", "Edit entry", () => editEntry(j)),
               iconButton("close", "Delete entry", async () => {
                 if (await ask({ title: "Delete this entry?", message: "You can’t undo this.", action: "Delete", danger: true })) post("journal/delete", { id: j.id });
               }))))
@@ -549,13 +576,27 @@ function journalScreen() {
 function subjectScreen(subject) {
   const topics = data.topics.filter((t) => t.subject_id === subject.id);
   const done = topics.filter((t) => t.done_day).length;
+  const item = `subject-${subject.id}`;
+  const date = h("input", {
+    type: "date", id: "exam", value: subject.exam || "",
+    // Typing a date passes through half-finished ones, so save when you leave the field.
+    onblur: () => { if (date.validity.valid && date.value !== (subject.exam || "")) post("subjects/exam", { id: subject.id, exam: date.value }); },
+    onkeydown: (e) => { if (e.key === "Enter") date.blur(); },
+  });
+  const exam = h("label", { className: "picker" }, "Exam", date);
   return [
-    header(subject.name, `${done} of ${topics.length} topics done`, folderPicker(`subject-${subject.id}`)),
-    card("Topics", "", bar(done, topics.length, items().find((i) => i.id === `subject-${subject.id}`).color),
-      h("div", {}, topics.map((t) => checkRow(`topic-${t.id}`, t.name, !!t.done_day, () => post("topics/toggle", { id: t.id }),
-        () => post("topics/delete", { id: t.id })))),
+    header(subject.name, `${done} of ${topics.length} topics done`, h("div", { className: "actions" }, exam, folderPicker(item)),
+      rename("subjects/rename", subject, "Rename subject")),
+    card("Topics", "", bar(done, topics.length, items().find((i) => i.id === item).color),
+      h("div", {}, topics.map((t) => checkRow({
+        id: `topic-${t.id}`, label: t.name, done: !!t.done_day,
+        onchange: () => post("topics/toggle", { id: t.id }),
+        onedit: (name) => post("topics/edit", { id: t.id, name }),
+        onremove: () => removeWithUndo("topics", t, t.name),
+      }))),
       addForm("Add a topic to learn", (name) => post("topics/add", { subject_id: subject.id, name }))),
-    materialCard(`subject-${subject.id}`),
+    ownCards(item),
+    materialCard(item),
     h("div", {}, button("Delete subject", async () => {
       if (!(await ask({ title: `Delete “${subject.name}”?`, message: "Its topics, cards and files are deleted too. You can’t undo this.", action: "Delete", danger: true }))) return;
       if (await post("subjects/delete", { id: subject.id })) location.hash = "today";
@@ -563,16 +604,32 @@ function subjectScreen(subject) {
   ];
 }
 
+function settingsScreen() {
+  return [
+    header("Settings", "Practice settings are for this browser only"),
+    card("Practice", "", h("div", {},
+      canSpeak()
+        ? toggleRow("Say each Spanish word automatically", saved.get("autoplay", false), (on) => saved.set("autoplay", on))
+        : h("p", { className: "mute" }, "This device has no Spanish voice, so words cannot be read aloud."))),
+    card("Your data", "",
+      h("p", {}, "Download everything you have saved here in one file: words, subjects, journal, cards and files."),
+      h("p", { className: "mute" }, "The server also makes a backup every day that something changed, and keeps the last 14. Keep a copy "
+        + "somewhere else too, in case the server breaks. The README explains how to restore one."),
+      h("div", { className: "actions" }, h("a", { className: "button primary", href: "/api/backup", download: "" }, "Download my data"))),
+    card("Design", "", h("a", { className: "row", href: "/ui-kit" }, h("span", { className: "grow" }, "UI kit"), icon("chevron", 16))),
+  ];
+}
+
 // --- shell ----------------------------------------------------------------
 
 // Which folders are closed is remembered per browser.
-const closedFolders = new Set(JSON.parse(localStorage.getItem("closedFolders") || "[]"));
+const closedFolders = new Set(saved.get("closedFolders", []));
 const small = matchMedia("(max-width: 800px)");
 
 function toggleFolder(id) {
   const closed = !closedFolders.has(id);
   if (closed) closedFolders.add(id); else closedFolders.delete(id);
-  localStorage.setItem("closedFolders", JSON.stringify([...closedFolders]));
+  saved.set("closedFolders", [...closedFolders]);
   // Changed in place, so it can animate and nothing you are typing is lost.
   const chevron = document.getElementById(`chevron-${id}`);
   chevron.setAttribute("aria-expanded", String(!closed));
@@ -617,14 +674,18 @@ function render() {
   const hash = location.hash.slice(1) || "today";
   const practising = hash.startsWith("cards-") && items().find((i) => `cards-${i.id}` === hash);
   // While you practise, the sidebar highlights the subject the cards belong to.
-  const route = practising ? practising.id : hash;
+  const route = practising ? practising.id : hash === "review" ? "spanish" : hash;
   if (!practising) view.deck = null;
-  const focused = document.activeElement?.id;
+  if (hash !== "review") view.review = null;
+  const active = document.activeElement;
+  const focused = active?.id;
+  const typing = focused && active.matches("input:not([type=checkbox]), textarea") ? active.value : null;
   const action = (label, onclick) => h("button", { type: "button", className: "nav-action", onclick }, icon("plus"), label);
 
   document.getElementById("nav").replaceChildren(
     navLink({ id: "today", name: "Today", color: "var(--accent)", icon: "today" }, route),
     navLink({ id: "journal", name: "Journal", color: "var(--accent)", icon: "journal" }, route),
+    navLink({ id: "settings", name: "Settings", color: "var(--accent)", icon: "settings" }, route),
     h("div", { className: "nav-title" }, "Subjects"),
     ...data.folders.map((f) => folderGroup(f, route)),
     ...itemsIn(null).map((i) => navLink(i, route)),
@@ -633,15 +694,21 @@ function render() {
 
   const subject = data.subjects.find((s) => `subject-${s.id}` === route);
   const folder = data.folders.find((f) => `folder-${f.id}` === route);
-  const screen = practising ? () => cardsScreen(practising)
+  const screen = hash === "review" ? reviewScreen
+    : practising ? () => cardsScreen(practising)
     : subject ? () => subjectScreen(subject)
     : folder ? () => folderScreen(folder)
-    : { spanish: spanishScreen, c: cScreen, journal: journalScreen }[route] || todayScreen;
+    : { spanish: spanishScreen, c: cScreen, journal: journalScreen, settings: settingsScreen }[route] || todayScreen;
+  showTimer();
   const main = document.getElementById("main");
   main.replaceChildren(...screen());
   document.getElementById("topbar-title").textContent = main.querySelector("h1").textContent;
   // Everything was rebuilt, so put keyboard focus back where it was.
-  if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
+  const again = focused && document.getElementById(focused);
+  if (again && again !== active) {
+    if (typing !== null) again.value = typing;
+    again.focus({ preventScroll: true });
+  }
 }
 
 document.getElementById("toggle").append(icon("sidebar"));
@@ -669,7 +736,16 @@ window.addEventListener("keydown", (e) => {
   if (document.querySelector("dialog[open]")) return;
   if (e.key === "Escape" && small.matches && navOpen()) return showNav(false);
   if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.("input, select, textarea")) return;
+  if (e.key === "s") document.getElementById("speak")?.click();
   if (/^[1-4]$/.test(e.key)) document.querySelectorAll(".option")[e.key - 1]?.click();
 });
 
-request(`/api/state?today=${today()}`).then((state) => { data = state; render(); }).catch(showError);
+addEventListener("offline", () => setOffline(true));
+// Coming back online is often a little early, so keep trying while answers are waiting.
+const reconnect = () => load().catch(() => {});
+addEventListener("online", reconnect);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && offline) reconnect(); });
+setInterval(() => { if (saved.get("waiting", []).length) reconnect(); }, 10000);
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+load().catch(showError);

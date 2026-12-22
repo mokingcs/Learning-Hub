@@ -6,7 +6,7 @@
   --ink: #1d1d1f; --mute: #636368; --accent: #0071e3; --link: #0066cc;
   --ok: #248a3d; --bad: #c9252d; --ok-soft: #e4f5e8; --bad-soft: #fdeaea;
   --es: #c93400; --c: #0071e3; --purple: #8944ab; --teal: #00798c; --pink: #d30f45; --brown: #7f6545;
-  --shadow: 0 1px 2px rgb(0 0 0 / .04), 0 4px 16px rgb(0 0 0 / .04);
+  --selected: #fff; --shadow: 0 1px 2px rgb(0 0 0 / .04), 0 4px 16px rgb(0 0 0 / .04);
   --sidebar-width: 260px;
 }
 @media (prefers-color-scheme: dark) {
@@ -16,7 +16,7 @@
     --ink: #f5f5f7; --mute: #a1a1a6; --link: #409cff;
     --ok: #30d158; --bad: #ff6961; --ok-soft: #12301a; --bad-soft: #3a1717;
     --es: #ff9f0a; --c: #409cff; --purple: #bf5af2; --teal: #40c8e0; --pink: #ff6482; --brown: #b59469;
-    --shadow: none;
+    --selected: #636366; --shadow: none;
   }
 }
 
@@ -151,11 +151,49 @@ pre { margin: 0; padding: 18px; border-radius: 12px; background: #1d1d1f; color:
 .button:hover { background: var(--fill-strong); }
 .button.primary { background: var(--accent); color: #fff; }
 .study { width: 100%; max-width: 720px; align-self: center; }
+div.study { display: flex; flex-direction: column; gap: 16px; }
 .flash.long { min-height: 280px; align-content: center; gap: 24px; font-size: 22px; line-height: 1.4;
   background: color-mix(in srgb, var(--tint) 9%, transparent); }
 .flash.long .note { max-width: 100%; }
 .answer { width: 100%; padding-top: 24px; border-top: 1px solid var(--line); }
-.study button { justify-content: center; }
+.study.card button { justify-content: center; }
+
+/* Small pieces */
+.title { display: flex; align-items: center; gap: 4px; }
+.segmented { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--fill); }
+.segmented button { flex: 1; min-height: 38px; padding: 6px 12px; background: none; }
+.segmented button[aria-pressed=true] { background: var(--selected); box-shadow: 0 1px 4px rgb(0 0 0 / .14); font-weight: 600; }
+.pill { padding: 2px 9px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--link);
+  font-size: 12px; font-weight: 600; white-space: nowrap; }
+.switch-row { flex-direction: row; align-items: center; gap: 12px; font-size: 15px; font-weight: 400; cursor: pointer; }
+input[type=checkbox].switch { width: 46px; height: 28px; border: 0; border-radius: 99px; background: var(--control); position: relative;
+  transition: background .2s; }
+input[type=checkbox].switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 24px; height: 24px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .3); transition: transform .2s; }
+input[type=checkbox].switch:checked { background: #248a3d; }
+input[type=checkbox].switch:checked::after { transform: translateX(18px); }
+.inline-row { display: flex; gap: 10px; }
+.letters { display: flex; flex-wrap: wrap; gap: 6px; }
+.letters button { min-width: 44px; padding: 6px; }
+.flash { position: relative; }
+.flash .speaker { display: none; position: absolute; right: 8px; bottom: 8px; }
+.can-speak .flash .speaker { display: grid; }
+.problem { color: var(--bad); font-size: 13px; }
+.problem:empty { display: none; }
+summary { min-height: 44px; display: flex; align-items: center; color: var(--link); cursor: pointer; }
+input[type=date] { min-width: 150px; }
+
+/* Always on screen: no connection, and the running timer */
+#status { position: fixed; z-index: 2; top: 8px; right: 16px; display: flex; align-items: center; gap: 8px; }
+#offline, #timer { display: flex; align-items: center; min-height: 34px; border-radius: 99px; background: var(--surface);
+  box-shadow: 0 2px 12px rgb(0 0 0 / .14); font-size: 13px; }
+#offline { padding: 0 14px; color: var(--mute); }
+#timer { padding-left: 14px; gap: 2px; font-weight: 600; }
+#timer .timer-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mute); font-weight: 400; }
+#timer.on-break #clock { color: var(--ok); }
+#clock { padding: 0 4px 0 8px; font-variant-numeric: tabular-nums; }
+#timer .icon-button { width: 34px; min-height: 34px; }
+#offline[hidden], #timer[hidden] { display: none; }
 
 /* Sheets and messages */
 dialog { width: min(400px, calc(100vw - 32px)); padding: 24px; border: 0; border-radius: 20px; background: var(--surface); color: var(--ink);
@@ -167,6 +205,7 @@ dialog button.danger { background: var(--bad-soft); }
   display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 18px; border-radius: 14px; background: var(--surface); white-space: pre-line;
   overflow-wrap: anywhere; box-shadow: 0 8px 32px rgb(0 0 0 / .25); }
 
+.toast .link { min-height: 36px; padding: 4px 12px; background: none; color: var(--link); font-weight: 600; }
 .toast.error { color: var(--bad); }
 
 @media (max-width: 800px) {
@@ -184,7 +223,23 @@ dialog button.danger { background: var(--bad-soft); }
   .chevron { width: 40px; }
   button.icon-button { width: 44px; min-height: 44px; }
   .card { padding: 18px; }
+  #status { top: calc(6px + env(safe-area-inset-top)); right: 12px; z-index: 5; min-height: 44px; }
+  body:not(.nav-hidden) #status { display: none; }
+  #timer .icon-button { width: 44px; min-height: 44px; }
+  #timer .timer-name { display: none; }
   /* Below 16px, iPhones zoom in when you tap a field. */
   input, select, textarea, label > input, label > select, label > textarea { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* The UI kit page */
+.kit nav { position: static; width: auto; padding: 0; flex-direction: row; flex-wrap: wrap; gap: 8px; border: 0; background: none;
+  visibility: visible; transform: none; }
+.kit .kit-links .pill { padding: 7px 14px; font-size: 13px; }
+.kit-section { display: flex; flex-direction: column; gap: 14px; scroll-margin-top: 20px; }
+.example { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.example pre { font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 16px; }
+.swatches > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.swatches i { height: 52px; border-radius: 12px; border: 1px solid var(--line); }
+@media (max-width: 800px) { .example { grid-template-columns: minmax(0, 1fr); } .nav-hidden .kit { padding-top: 24px; } }
