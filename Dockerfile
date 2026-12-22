@@ -1,6 +1,6 @@
-FROM python:3.12-slim
+FROM python:3.14-slim
 WORKDIR /app
-COPY server.py ./
+COPY server.py anki.py ./
 COPY static ./static
 COPY content ./content
 ENV STUDY_HOST=0.0.0.0 STUDY_DB=/data/study.db PYTHONUNBUFFERED=1
