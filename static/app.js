@@ -2,7 +2,7 @@
 
 let data = null;
 // What is on screen but not saved: the current flashcard and the opened chapter.
-const view = { unit: null, card: null, answer: null, chapter: null, hint: false };
+const view = { unit: null, card: null, answer: null, chapter: null, hint: false, deck: null };
 
 const TINTS = ["var(--purple)", "var(--teal)", "var(--pink)", "var(--brown)"];
 const ICONS = {
@@ -16,6 +16,8 @@ const ICONS = {
   sidebar: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 4v16",
   plus: "M12 5v14M5 12h14",
   close: "M7 7l10 10M17 7L7 17",
+  file: "M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5",
+  cards: "M4 8h13v12H4zM8 4h12v12",
   check: "M5 12.5l4.5 4.5L19 7",
 };
 
@@ -57,13 +59,13 @@ async function request(url, options) {
   return body;
 }
 
-const clearError = () => document.querySelector(".error")?.remove();
+const clearToast = () => document.querySelector(".toast")?.remove();
 
-function showError(error) {
-  clearError();
-  document.body.append(h("div", { className: "error", role: "alert" }, `That did not work: ${error.message}`,
-    iconButton("close", "Dismiss", clearError)));
+function toast(message, className = "", role = "status") {
+  clearToast();
+  document.body.append(h("div", { className: `toast ${className}`, role }, message, iconButton("close", "Dismiss", clearToast)));
 }
+const showError = (error) => toast(`That did not work: ${error.message}`, "error", "alert");
 
 async function post(action, body = {}) {
   try {
@@ -72,7 +74,7 @@ async function post(action, body = {}) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...body, today: today() }),
     });
-    clearError();
+    clearToast();
     render();
     return true;
   } catch (error) {
@@ -177,10 +179,19 @@ function progress(id) {
       next: chapter ? `Next: ${chapter.title}` : "All chapters done" };
   }
   const topics = data.topics.filter((t) => `subject-${t.subject_id}` === id);
+  const cards = cardTotals(id);
+  if (!topics.length && cards.total) {
+    return { done: cards.learned, total: cards.total, unit: "cards",
+      next: cards.due + cards.new ? `Practise ${cards.due + cards.new} cards` : "All cards done for today" };
+  }
   const open = topics.find((t) => !t.done_day);
   return { done: topics.filter((t) => t.done_day).length, total: topics.length, unit: "topics",
     next: open ? `Next: ${open.name}` : topics.length ? "All topics done" : "Add your first topic" };
 }
+const decksOf = (item) => data.decks.filter((d) => d.item === item);
+const cardTotals = (item) => decksOf(item).reduce((sum, d) => ({
+  total: sum.total + d.total, learned: sum.learned + d.learned, due: sum.due + d.due, new: sum.new + d.new,
+}), { total: 0, learned: 0, due: 0, new: 0 });
 const amount = ({ done, total, unit }) => `${done} of ${total} ${unit}`;
 const badge = (i) => h("span", { className: "badge", style: `--tint:${i.color}` }, icon(i.icon));
 
@@ -200,6 +211,111 @@ async function newSubject(folderId) {
 async function newFolder() {
   const name = await ask({ title: "New folder", field: "Folder name", action: "Create" });
   if (name && (await post("folders/add", { name }))) location.hash = `folder-${data.folders.at(-1).id}`;
+}
+
+// --- imported cards and files ----------------------------------------------
+
+const MAX_UPLOAD = 100 * 1024 * 1024;
+const fileSize = (bytes) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} kB` : `${(bytes / 1e6).toFixed(1)} MB`);
+
+async function importFiles(item, files) {
+  const messages = [];
+  let failed = false;
+  for (const file of files) {
+    toast(`Importing ${file.name}…`);
+    try {
+      if (file.size > MAX_UPLOAD) throw new Error("files can be 100 MB at most");
+      const query = new URLSearchParams({ item, name: file.name, today: today() });
+      const { message, ...state } = await request(`/api/files/add?${query}`, {
+        method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file,
+      });
+      data = state;
+      messages.push(message);
+    } catch (error) {
+      failed = true;
+      messages.push(`${file.name} was not imported: ${error.message}.`);
+    }
+  }
+  render();
+  toast(messages.join("\n"), failed ? "error" : "", failed ? "alert" : "status");
+}
+
+function materialCard(item) {
+  const decks = decksOf(item);
+  const files = data.files.filter((f) => f.item === item);
+  const cards = cardTotals(item);
+  const picker = h("input", {
+    type: "file", multiple: true, hidden: true, accept: ".apkg,.pdf,.docx,.doc",
+    onchange: () => { if (picker.files.length) importFiles(item, [...picker.files]); },
+  });
+  const remove = (name, message, action, id) => async () => {
+    if (await ask({ title: `Delete “${name}”?`, message, action: "Delete", danger: true })) post(action, { id });
+  };
+
+  return card("Cards and files", cards.total ? `${cards.due} to review, ${cards.new} new` : "",
+    decks.length + files.length
+      ? h("div", {},
+          decks.map((d) => h("div", { className: "row" }, icon("cards"),
+            h("div", { className: "grow" }, d.name, h("div", { className: "mute" }, `${d.learned} of ${d.total} cards learned`)),
+            iconButton("close", `Delete ${d.name}`,
+              remove(d.name, "Its cards and your progress on them are deleted. You can’t undo this.", "decks/delete", d.id)))),
+          files.map((f) => h("div", { className: "row" }, icon("file"),
+            h("div", { className: "grow" },
+              h("a", { href: `/files/${f.id}`, target: "_blank", rel: "noopener" }, f.name),
+              h("div", { className: "mute" }, `${fileSize(f.size)} · ${f.kind === "pdf" ? "Opens here" : "Downloads"}`)),
+            iconButton("close", `Delete ${f.name}`, remove(f.name, "You can’t undo this.", "files/delete", f.id)))))
+      : h("div", { className: "mute" }, "Import Anki decks (.apkg), PDFs and Word files."),
+    h("div", { className: "actions" },
+      cards.total > 0 && h("a", { className: "button primary", href: `#cards-${item}` }, "Practise cards"),
+      button("Import", () => picker.click()), picker));
+}
+
+async function loadCard(item) {
+  const last = view.deck?.item === item ? view.deck.card?.id : null;
+  const deck = view.deck = { item, card: null, shown: false, loading: true };
+  try {
+    const { card } = await request(`/api/next-card?${new URLSearchParams({ item, today: today(), last: last || 0 })}`);
+    if (view.deck !== deck) return;
+    Object.assign(deck, { card, loading: false });
+    if (location.hash === `#cards-${item}`) {
+      render();
+      document.getElementById("show")?.focus();
+    }
+  } catch (error) {
+    if (view.deck === deck) view.deck = null;
+    showError(error);
+  }
+}
+
+async function gradeCard(correct) {
+  const { item, card, busy } = view.deck;
+  if (busy) return;
+  view.deck.busy = true;
+  if (await post("decks/answer", { id: card.id, correct })) await loadCard(item);
+  else if (view.deck) view.deck.busy = false;
+}
+
+function cardsScreen(item) {
+  if (view.deck?.item !== item.id) loadCard(item.id);
+  const { card: current, shown, loading } = view.deck;
+  const cards = cardTotals(item.id);
+  const head = header(`${item.name} cards`, `${cards.due} to review, ${cards.new} new`,
+    h("a", { className: "button", href: `#${item.id}` }, "Close"));
+  if (loading) return [head];
+  if (!current) {
+    return [head, card(cards.total ? "Done for today" : "No cards yet", "",
+      h("p", { className: "mute" }, cards.total ? "Cards come back when it is time to review them." : "Import an Anki deck first."))];
+  }
+  const show = () => { view.deck.shown = true; render(); document.getElementById("good").focus(); };
+  const key = (n) => h("span", { className: "key", "aria-hidden": "true" }, n);
+  return [head, h("section", { className: "card study", style: `--tint:${item.color}` },
+    h("div", { className: "flash long" }, h("div", { className: "note" }, current.front),
+      shown && h("div", { className: "note answer", role: "status" }, current.back)),
+    shown
+      ? h("div", { className: "options" },
+          h("button", { type: "button", className: "option", onclick: () => gradeCard(false) }, key("1"), "Again"),
+          h("button", { type: "button", id: "good", className: "option", onclick: () => gradeCard(true) }, key("2"), "I knew it"))
+      : h("button", { type: "button", id: "show", className: "primary", onclick: show }, "Show answer"))];
 }
 
 // --- screens --------------------------------------------------------------
@@ -349,6 +465,7 @@ function spanishScreen() {
           ? h("div", {}, tricky.map((c) => h("div", { className: "row" },
               h("span", { className: "grow", lang: "es" }, c.word), h("span", { className: "mute" }, `missed ${c.misses}×`))))
           : h("div", { className: "mute" }, "Words you miss show up here.")),
+        materialCard("spanish"),
       ]),
   ];
 }
@@ -371,12 +488,12 @@ function cScreen() {
         h("div", { className: "actions" },
           button(isDone(key) ? "Mark as not done" : "Mark as done", () => post("done/toggle", { key }), isDone(key) ? "" : "primary"),
           button(view.hint ? "Hide hint" : "Show hint", () => { view.hint = !view.hint; render(); }))),
-      card("Chapters", "", h("div", {}, chapters.map((c, i) =>
+      [card("Chapters", "", h("div", {}, chapters.map((c, i) =>
         h("button", {
           type: "button", className: "row", "aria-current": c.id === chapter.id ? "true" : null,
           onclick: () => { view.chapter = c.id; view.hint = false; render(); scrollTo(0, 0); },
         }, h("span", { className: "grow" }, `${i + 1}. ${c.title}`),
-          isDone(`c:${c.id}`) ? h("span", { className: "mute" }, "Done") : icon("chevron", 16)))))),
+          isDone(`c:${c.id}`) ? h("span", { className: "mute" }, "Done") : icon("chevron", 16))))), materialCard("c")]),
   ];
 }
 
@@ -438,8 +555,9 @@ function subjectScreen(subject) {
       h("div", {}, topics.map((t) => checkRow(`topic-${t.id}`, t.name, !!t.done_day, () => post("topics/toggle", { id: t.id }),
         () => post("topics/delete", { id: t.id })))),
       addForm("Add a topic to learn", (name) => post("topics/add", { subject_id: subject.id, name }))),
+    materialCard(`subject-${subject.id}`),
     h("div", {}, button("Delete subject", async () => {
-      if (!(await ask({ title: `Delete “${subject.name}”?`, message: "Its topics are deleted too. You can’t undo this.", action: "Delete", danger: true }))) return;
+      if (!(await ask({ title: `Delete “${subject.name}”?`, message: "Its topics, cards and files are deleted too. You can’t undo this.", action: "Delete", danger: true }))) return;
       if (await post("subjects/delete", { id: subject.id })) location.hash = "today";
     }, "danger")),
   ];
@@ -496,7 +614,11 @@ const navLink = (i, route) =>
     icon(i.icon), h("span", { className: "grow" }, i.name));
 
 function render() {
-  const route = location.hash.slice(1) || "today";
+  const hash = location.hash.slice(1) || "today";
+  const practising = hash.startsWith("cards-") && items().find((i) => `cards-${i.id}` === hash);
+  // While you practise, the sidebar highlights the subject the cards belong to.
+  const route = practising ? practising.id : hash;
+  if (!practising) view.deck = null;
   const focused = document.activeElement?.id;
   const action = (label, onclick) => h("button", { type: "button", className: "nav-action", onclick }, icon("plus"), label);
 
@@ -511,7 +633,8 @@ function render() {
 
   const subject = data.subjects.find((s) => `subject-${s.id}` === route);
   const folder = data.folders.find((f) => `folder-${f.id}` === route);
-  const screen = subject ? () => subjectScreen(subject)
+  const screen = practising ? () => cardsScreen(practising)
+    : subject ? () => subjectScreen(subject)
     : folder ? () => folderScreen(folder)
     : { spanish: spanishScreen, c: cScreen, journal: journalScreen }[route] || todayScreen;
   const main = document.getElementById("main");
@@ -536,6 +659,7 @@ resetNav();
 
 window.addEventListener("hashchange", () => {
   if (!data) return;
+  clearToast();
   render();
   scrollTo(0, 0);
   if (small.matches) showNav(false);
@@ -548,4 +672,4 @@ window.addEventListener("keydown", (e) => {
   if (/^[1-4]$/.test(e.key)) document.querySelectorAll(".option")[e.key - 1]?.click();
 });
 
-request("/api/state").then((state) => { data = state; render(); }).catch(showError);
+request(`/api/state?today=${today()}`).then((state) => { data = state; render(); }).catch(showError);

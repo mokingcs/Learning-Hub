@@ -7,6 +7,21 @@ and a journal. Works on phones, and follows your light or dark setting.
 Click the arrow next to a folder to open or close it. While practising words, press
 1 to 4 to answer and Enter for the next word.
 
+## Your own cards and files
+
+Open a subject and click **Import** under "Cards and files":
+
+- **Anki decks (`.apkg`)** become flashcards, with the same review schedule as the
+  Spanish words. Only text is imported, not images or sound, and every card starts as
+  new. Import a deck again to update it; your progress here is kept.
+- **PDFs** open in the browser. **Word files** are downloaded, so you can open them in Word.
+
+A file can be 100 MB at most. Everything goes into the same database, so the backups
+include it (and get bigger).
+
+Without Docker, decks in Anki's newest format need Python 3.14. On an older Python, tick
+"Support older Anki versions" when you export the deck.
+
 No dependencies: Python's standard library, SQLite, and plain HTML, CSS and JavaScript.
 
 ## Run it on your computer
