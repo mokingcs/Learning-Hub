@@ -2,7 +2,10 @@
 
 A small self-hosted site for learning and keeping track of it: Spanish flashcards,
 a C roadmap with exercises, your own subjects sorted into folders, a daily plan
-and a journal.
+and a journal. Works on phones, and follows your light or dark setting.
+
+Click the arrow next to a folder to open or close it. While practising words, press
+1 to 4 to answer and Enter for the next word.
 
 No dependencies: Python's standard library, SQLite, and plain HTML, CSS and JavaScript.
 
