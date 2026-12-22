@@ -1,8 +1,6 @@
 # Study Desk
 
-A small self-hosted site for learning and keeping track of it: Spanish flashcards,
-a C roadmap with exercises, your own subjects sorted into folders, a daily plan
-and a journal. Works on phones, and follows your light or dark setting.
+A small self-hosted site for learning and keeping track of it
 
 No dependencies: Python's standard library, SQLite, and plain HTML, CSS and JavaScript.
 
