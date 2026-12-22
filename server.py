@@ -26,6 +26,9 @@ CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY, text TEXT, day TEXT, do
 CREATE TABLE IF NOT EXISTS subjects(id INTEGER PRIMARY KEY, name TEXT);
 CREATE TABLE IF NOT EXISTS topics(id INTEGER PRIMARY KEY, subject_id INTEGER, name TEXT, done_day TEXT);
 CREATE TABLE IF NOT EXISTS activity(day TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS folders(id INTEGER PRIMARY KEY, name TEXT);
+-- Which folder an item is in. Items are "spanish", "c" or "subject-<id>".
+CREATE TABLE IF NOT EXISTS places(item TEXT PRIMARY KEY, folder_id INTEGER);
 """
 
 
@@ -34,7 +37,31 @@ def connect():
     db = sqlite3.connect(DB_PATH)
     db.row_factory = sqlite3.Row
     db.executescript(SCHEMA)
+    if db.execute("PRAGMA user_version").fetchone()[0] < 1:
+        add_starter_folders(db)
     return db
+
+
+def add_starter_folders(db):
+    """Runs once per database, so deleted or renamed folders stay that way."""
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if db.execute("PRAGMA user_version").fetchone()[0] >= 1:
+            return
+        for name, item in (("Languages", "spanish"), ("Coding", "c")):
+            folder = db.execute("INSERT INTO folders(name) VALUES(?)", (name,)).lastrowid
+            db.execute("INSERT INTO places VALUES(?,?)", (item, folder))
+        db.execute("PRAGMA user_version = 1")
+
+
+def place(db, item, folder_id):
+    """Put an item in a folder, or at the top level when folder_id is empty."""
+    db.execute("DELETE FROM places WHERE item=?", (item,))
+    if folder_id in (None, ""):
+        return
+    if not db.execute("SELECT 1 FROM folders WHERE id=?", (int(folder_id),)).fetchone():
+        raise ValueError("that folder does not exist")
+    db.execute("INSERT INTO places VALUES(?,?)", (item, int(folder_id)))
 
 
 def content():
@@ -57,6 +84,8 @@ def state(db):
         "tasks": rows("SELECT * FROM tasks ORDER BY id"),
         "subjects": rows("SELECT * FROM subjects ORDER BY id"),
         "topics": rows("SELECT * FROM topics ORDER BY id"),
+        "folders": rows("SELECT * FROM folders ORDER BY id"),
+        "places": rows("SELECT * FROM places"),
         "days": [r["day"] for r in db.execute("SELECT day FROM activity ORDER BY day")],
     }
 
@@ -112,10 +141,24 @@ def act(db, action, body):
     elif action == "tasks/delete":
         db.execute("DELETE FROM tasks WHERE id=?", (int(body["id"]),))
     elif action == "subjects/add":
-        db.execute("INSERT INTO subjects(name) VALUES(?)", (text(body, "name", 60),))
+        new = db.execute("INSERT INTO subjects(name) VALUES(?)", (text(body, "name", 60),)).lastrowid
+        place(db, f"subject-{new}", body.get("folder_id"))
     elif action == "subjects/delete":
         db.execute("DELETE FROM topics WHERE subject_id=?", (int(body["id"]),))
         db.execute("DELETE FROM subjects WHERE id=?", (int(body["id"]),))
+        place(db, f"subject-{int(body['id'])}", None)
+    elif action == "folders/add":
+        db.execute("INSERT INTO folders(name) VALUES(?)", (text(body, "name", 60),))
+    elif action == "folders/delete":
+        # The subjects inside are kept and move to the top level.
+        db.execute("DELETE FROM places WHERE folder_id=?", (int(body["id"]),))
+        db.execute("DELETE FROM folders WHERE id=?", (int(body["id"]),))
+    elif action == "items/move":
+        item = text(body, "item", 40)
+        known = {"spanish", "c"} | {f"subject-{r['id']}" for r in db.execute("SELECT id FROM subjects")}
+        if item not in known:
+            raise ValueError("that subject does not exist")
+        place(db, item, body.get("folder_id"))
     elif action == "topics/add":
         db.execute("INSERT INTO topics(subject_id, name) VALUES(?,?)",
                    (int(body["subject_id"]), text(body, "name", 200)))

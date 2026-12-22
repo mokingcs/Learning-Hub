@@ -1,7 +1,8 @@
 # Study Desk
 
 A small self-hosted site for learning and keeping track of it: Spanish flashcards,
-a C roadmap with exercises, your own subjects, a daily plan and a journal.
+a C roadmap with exercises, your own subjects sorted into folders, a daily plan
+and a journal.
 
 No dependencies: Python's standard library, SQLite, and plain HTML, CSS and JavaScript.
 
@@ -29,8 +30,10 @@ The first run creates a password, prints it and saves it in `.env`. Then open
 To update later:
 
 ```bash
-./deploy.sh --update
+./update.sh
 ```
+
+It backs up your data to `backups/`, pulls the latest code and rebuilds.
 
 To use another port, add `STUDY_PORT=9000` to `.env` and run `./deploy.sh` again.
 

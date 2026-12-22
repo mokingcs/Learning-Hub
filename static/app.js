@@ -99,7 +99,66 @@ function streak() {
   return count;
 }
 
+// Every subject: the two built-in ones and your own.
+const items = () => [
+  { id: "spanish", name: "Spanish", color: "var(--es)" },
+  { id: "c", name: "C programming", color: "var(--c)" },
+  ...data.subjects.map((s) => ({ id: `subject-${s.id}`, name: s.name, color: "#8a94a3" })),
+];
+const folderOf = (item) => data.places.find((p) => p.item === item)?.folder_id ?? null;
+const itemsIn = (folderId) => items().filter((i) => folderOf(i.id) === folderId);
+
+function progress(id) {
+  if (id === "spanish") return `${data.cards.filter((c) => c.box > 0).length} of ${allWords().length} words learned`;
+  if (id === "c") return `${chaptersDone()} of ${data.content.c.chapters.length} chapters`;
+  const topics = data.topics.filter((t) => `subject-${t.subject_id}` === id);
+  return `${topics.filter((t) => t.done_day).length} of ${topics.length} topics done`;
+}
+
+function folderPicker(item) {
+  const select = h("select", {
+    onchange: async () => { if (!(await post("items/move", { item, folder_id: select.value }))) render(); },
+  }, h("option", { value: "" }, "No folder"), data.folders.map((f) => h("option", { value: String(f.id) }, f.name)));
+  select.value = String(folderOf(item) ?? "");
+  return h("label", { className: "picker" }, "Folder", select);
+}
+
+async function newSubject(folderId) {
+  const name = prompt("What do you want to learn?")?.trim();
+  if (name && (await post("subjects/add", { name, folder_id: folderId }))) location.hash = `subject-${data.subjects.at(-1).id}`;
+}
+
+async function newFolder() {
+  const name = prompt("Name of the new folder?")?.trim();
+  if (name && (await post("folders/add", { name }))) location.hash = `folder-${data.folders.at(-1).id}`;
+}
+
 // --- screens --------------------------------------------------------------
+
+function folderScreen(folder) {
+  const inside = itemsIn(folder.id);
+  const outside = items().filter((i) => folderOf(i.id) !== folder.id);
+  const move = h("select", { "aria-label": "Subject to move here" },
+    outside.map((i) => h("option", { value: i.id }, i.name)));
+
+  return [
+    header(folder.name, `${inside.length} ${inside.length === 1 ? "subject" : "subjects"}`),
+    inside.length
+      ? h("div", { className: "tiles" }, inside.map((i) => h("a", { className: "card tile", href: `#${i.id}` },
+          h("h2", {}, i.name), h("span", { className: "mute" }, progress(i.id)))))
+      : h("p", { className: "mute" }, "This folder is empty."),
+    card("Add to this folder", "",
+      h("div", {}, button("+ New subject", () => newSubject(folder.id), "primary")),
+      outside.length > 0 && h("form", {
+        className: "inline",
+        onsubmit: (e) => { e.preventDefault(); post("items/move", { item: move.value, folder_id: folder.id }); },
+      }, move, h("button", {}, "Move here"))),
+    h("div", {}, button("Delete this folder", async () => {
+      if (!confirm(`Delete the folder ${folder.name}? The subjects inside are kept.`)) return;
+      if (await post("folders/delete", { id: folder.id })) location.hash = "today";
+    })),
+  ];
+}
 
 function todayScreen() {
   const chapter = nextChapter();
@@ -183,6 +242,7 @@ function spanishScreen() {
 
   return [
     header("Spanish", units.find((u) => u.id === view.unit).title),
+    folderPicker("spanish"),
     cols(
       [
         card("Flashcards", "What does it mean?",
@@ -215,6 +275,7 @@ function cScreen() {
 
   return [
     header("C programming", chapter.title),
+    folderPicker("c"),
     cols(
       card(chapter.title, isDone(key) ? "Done" : "To do",
         h("p", {}, chapter.explain),
@@ -232,7 +293,7 @@ function cScreen() {
   ];
 }
 
-const subjectNames = () => ["Spanish", "C programming", ...data.subjects.map((s) => s.name)];
+const subjectNames = () => items().map((i) => i.name);
 
 function exportNotes() {
   const lines = data.journal.map((j) => `## ${j.day} · ${j.subject} (${j.minutes} min)\n\n${j.note}\n`);
@@ -282,6 +343,7 @@ function subjectScreen(subject) {
   const done = topics.filter((t) => t.done_day).length;
   return [
     header(subject.name, `${done} of ${topics.length} topics done`),
+    folderPicker(`subject-${subject.id}`),
     card("Topics", "", bar(done, topics.length, "var(--ok)"),
       h("div", {}, topics.map((t) => checkRow(t.name, !!t.done_day, () => post("topics/toggle", { id: t.id }), null,
         () => post("topics/delete", { id: t.id })))),
@@ -297,21 +359,27 @@ function subjectScreen(subject) {
 
 function render() {
   const route = location.hash.slice(1) || "today";
-  const links = [
-    ["today", "Today", "var(--ink)"], ["spanish", "Spanish", "var(--es)"], ["c", "Coding (C)", "var(--c)"],
-    ...data.subjects.map((s) => [`subject-${s.id}`, s.name, "#8a94a3"]), ["journal", "Journal", "var(--ok)"],
-  ];
+  const link = (id, name, color, className) =>
+    h("a", { href: `#${id}`, className, "aria-current": id === route ? "page" : null },
+      h("span", { className: "dot", style: `background:${color}` }), name);
+  const itemLink = (i, className) => link(i.id, i.name, i.color, className);
+
   document.getElementById("nav").replaceChildren(
     h("div", { className: "brand" }, "Study Desk"),
-    ...links.map(([id, name, color]) => h("a", { href: `#${id}`, "aria-current": id === route ? "page" : null },
-      h("span", { className: "dot", style: `background:${color}` }), name)),
-    button("+ Add subject", async () => {
-      const name = prompt("What do you want to learn?")?.trim();
-      if (name && (await post("subjects/add", { name }))) location.hash = `subject-${data.subjects.at(-1).id}`;
-    }));
+    link("today", "Today", "var(--ink)"),
+    ...data.folders.map((f) => h("div", { className: "group" },
+      h("a", { href: `#folder-${f.id}`, className: "folder", "aria-current": `folder-${f.id}` === route ? "page" : null },
+        h("span", { "aria-hidden": "true" }, "📁"), f.name),
+      itemsIn(f.id).map((i) => itemLink(i, "child")))),
+    ...itemsIn(null).map((i) => itemLink(i)),
+    link("journal", "Journal", "var(--ok)"),
+    button("+ New folder", newFolder),
+    button("+ Add subject", () => newSubject(null)));
 
   const subject = data.subjects.find((s) => `subject-${s.id}` === route);
+  const folder = data.folders.find((f) => `folder-${f.id}` === route);
   const screen = subject ? () => subjectScreen(subject)
+    : folder ? () => folderScreen(folder)
     : { spanish: spanishScreen, c: cScreen, journal: journalScreen }[route] || todayScreen;
   document.getElementById("main").replaceChildren(...screen());
 }
