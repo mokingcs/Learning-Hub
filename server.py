@@ -19,6 +19,7 @@ import anki
 import backup
 
 ROOT = Path(__file__).parent
+CONTENT = ROOT / "content"
 DB_PATH = Path(os.environ.get("STUDY_DB", ROOT / "data" / "study.db"))
 BACKUPS = Path(os.environ.get("STUDY_BACKUPS", DB_PATH.parent / "backups"))
 PASSWORD = os.environ.get("STUDY_PASSWORD", "")
@@ -63,7 +64,7 @@ CREATE TABLE IF NOT EXISTS subjects(id INTEGER PRIMARY KEY, name TEXT);
 CREATE TABLE IF NOT EXISTS topics(id INTEGER PRIMARY KEY, subject_id INTEGER, name TEXT, done_day TEXT);
 CREATE TABLE IF NOT EXISTS activity(day TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS folders(id INTEGER PRIMARY KEY, name TEXT);
--- Which folder an item is in. Items are "spanish", "c" or "subject-<id>".
+-- Which folder an item is in. Items are "subject-<id>" or the name of a lesson file.
 CREATE TABLE IF NOT EXISTS places(item TEXT PRIMARY KEY, folder_id INTEGER);
 -- Imported material, also linked to an item. Files are in the database, so a backup has everything.
 CREATE TABLE IF NOT EXISTS files(id INTEGER PRIMARY KEY, item TEXT, name TEXT, kind TEXT, size INTEGER, day TEXT, data BLOB);
@@ -84,10 +85,8 @@ def connect():
     return db
 
 
-def add_starter_folders(db):
-    for name, item in (("Languages", "spanish"), ("Coding", "c")):
-        folder = db.execute("INSERT INTO folders(name) VALUES(?)", (name,)).lastrowid
-        db.execute("INSERT INTO places VALUES(?,?)", (item, folder))
+def no_starter_folders(db):
+    """This step used to add folders for built-in courses. It stays, because databases count their steps."""
 
 
 def add_exams_and_own_cards(db):
@@ -96,7 +95,7 @@ def add_exams_and_own_cards(db):
 
 
 # Each step runs once per database, in this order. Only ever add to the end.
-UPGRADES = [add_starter_folders, add_exams_and_own_cards]
+UPGRADES = [no_starter_folders, add_exams_and_own_cards]
 
 
 def upgrade(db):
@@ -118,7 +117,7 @@ def place(db, item, folder_id):
 
 
 def check_item(db, item):
-    known = {"spanish", "c"} | {f"subject-{r['id']}" for r in db.execute("SELECT id FROM subjects")}
+    known = set(content()) | {f"subject-{r['id']}" for r in db.execute("SELECT id FROM subjects")}
     if item not in known:
         raise ValueError("that subject does not exist")
     return item
@@ -205,12 +204,13 @@ def next_card(db, item, day, last):
 
 
 def content():
-    """Lessons are re-read on every request, so editing the JSON needs no restart."""
-    empty = {"spanish": {"units": []}, "c": {"chapters": []}}
+    """Your own lesson files, by file name. Re-read on every request, so editing the JSON needs no restart."""
     result = {}
-    for name, blank in empty.items():
-        path = ROOT / "content" / f"{name}.json"
-        result[name] = json.loads(path.read_text(encoding="utf-8")) if path.exists() else blank
+    for path in sorted(CONTENT.glob("*.json")):
+        lessons = json.loads(path.read_text(encoding="utf-8"))
+        # Word practice only knows Spanish: its accents, its voice and one shared schedule.
+        if "chapters" in lessons or (path.stem == "spanish" and "units" in lessons):
+            result[path.stem] = {"name": path.stem.capitalize(), **lessons}
     return result
 
 
@@ -257,7 +257,7 @@ def journal_entry(body):
 def subject_name(db, body, own_id=None):
     """The journal finds a subject by its name, so two subjects cannot share one."""
     name = text(body, "name", 60)
-    taken = {"spanish", "c programming"} | {
+    taken = {c["name"].lower() for c in content().values()} | {
         r["name"].lower() for r in db.execute("SELECT id, name FROM subjects") if r["id"] != own_id}
     if name.lower() in taken:
         raise ValueError("there is already a subject with that name")

@@ -66,7 +66,7 @@ After 5 wrong passwords, each next try has to wait longer, up to 5 minutes.
 This needs HTTPS. On an iPhone, open the site in Safari and choose **Share → Add to Home
 Screen**. On Android, choose **Install app** in the Chrome menu.
 
-Open it once with a connection. After that you can practise the Spanish words offline: your
+Open it once with a connection. After that you can practise Spanish words offline, if you added them: your
 answers are kept on your phone, with the right day, and sent when you are back online. Other
 changes and imported cards need a connection.
 
@@ -113,10 +113,27 @@ To restore, list the daily backups, then name one, or give the path of a file yo
 Your current data is saved first as `before-restore-….db` in the same folder. Without Docker, use
 `python3 server.py restore FILE`.
 
-## Change the lessons
+## Add your own lessons
 
-Edit `content/spanish.json` (words) and `content/c.json` (chapters). Locally, just
-reload the page. With Docker, run `./deploy.sh` again.
+Study Desk comes without courses. You can make subjects on the site, or add lessons as JSON files in
+`content/`. Git ignores that folder, so your lessons stay on your computer or server.
+
+A course with chapters can have any file name, such as `content/python.json`. `run` is optional and is shown
+below the code of every chapter:
+
+```json
+{"name": "Python", "run": "Save this as main.py, then run: python3 main.py",
+ "chapters": [{"id": "hello", "title": "Hello world", "explain": "print shows text.",
+               "task": "Print your name.", "code": "print('Hello')", "hint": "Put your name between the quotes."}]}
+```
+
+Word practice works for Spanish only, in `content/spanish.json`, with at least 4 words in each unit:
+
+```json
+{"units": [{"id": "greetings", "title": "Greetings", "words": [{"es": "hola", "en": "hello"}]}]}
+```
+
+Reload the page to see a change. With Docker, run `./deploy.sh` again.
 
 ## Upload a course
 

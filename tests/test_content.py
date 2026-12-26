@@ -9,11 +9,11 @@ def load(name):
     return json.loads((CONTENT / name).read_text(encoding="utf-8"))
 
 
-@unittest.skipUnless((CONTENT / "c.json").exists() and (CONTENT / "spanish.json").exists(), "no lessons here")
 class ContentTest(unittest.TestCase):
     def assert_unique(self, values):
         self.assertEqual(sorted({v for v in values if values.count(v) > 1}), [], "these are in there twice")
 
+    @unittest.skipUnless((CONTENT / "spanish.json").exists(), "no Spanish here")
     def test_spanish(self):
         units = load("spanish.json")["units"]
         self.assert_unique([u["id"] for u in units])
@@ -26,13 +26,14 @@ class ContentTest(unittest.TestCase):
                 for word in unit["words"]:
                     self.assertTrue(word["es"].strip() and word["en"].strip())
 
-    def test_c(self):
-        chapters = load("c.json")["chapters"]
-        self.assert_unique([c["id"] for c in chapters])
-        for chapter in chapters:
-            with self.subTest(chapter=chapter["id"]):
-                for key in ("title", "explain", "task", "code", "hint"):
-                    self.assertTrue(chapter[key].strip(), key)
+    def test_chapters(self):
+        for path in CONTENT.glob("*.json"):
+            chapters = load(path.name).get("chapters", [])
+            self.assert_unique([c["id"] for c in chapters])
+            for chapter in chapters:
+                with self.subTest(course=path.stem, chapter=chapter["id"]):
+                    for key in ("title", "explain", "task", "code", "hint"):
+                        self.assertTrue(chapter[key].strip(), key)
 
 
 if __name__ == "__main__":

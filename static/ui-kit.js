@@ -4,7 +4,7 @@
 const COLORS = {
   "--bg": "Page", "--surface": "Cards and sheets", "--fill": "Buttons and fields", "--fill-strong": "Buttons under the mouse", "--line": "Lines between rows",
   "--ink": "Text", "--mute": "Less important text", "--accent": "Main action", "--link": "Links",
-  "--ok": "Right", "--bad": "Wrong, delete", "--ok-soft": "Behind a right answer", "--bad-soft": "Behind a wrong answer", "--es": "Spanish", "--c": "C programming",
+  "--ok": "Right", "--bad": "Wrong, delete", "--ok-soft": "Behind a right answer", "--bad-soft": "Behind a wrong answer", "--es": "Spanish", "--c": "Programming",
   "--purple": "Subject", "--teal": "Subject", "--pink": "Subject", "--brown": "Subject",
 };
 
@@ -32,7 +32,7 @@ const KIT = [
   ]],
   ["Layout", "Two columns, the first one wider. On a small screen they go below each other.", [
     () => cols(card("Main", "", h("p", {}, "What you came for.")), card("Side", "", h("p", {}, "Extra information."))),
-    () => h("div", { className: "tiles" }, [["Spanish", "language", "var(--es)", 24], ["C programming", "code", "var(--c)", 6]].map(([name, sign, color, done]) =>
+    () => h("div", { className: "tiles" }, [["Spanish", "language", "var(--es)", 24], ["Programming", "code", "var(--c)", 6]].map(([name, sign, color, done]) =>
       h("a", { className: "card tile", href: "#layout" }, badge(sign, color),
         h("div", {}, h("h2", {}, name), h("span", { className: "mute" }, `${done} of 60`)), bar(done, 60, color)))),
   ]],
@@ -46,7 +46,7 @@ const KIT = [
         }, icon("chevron", 14)),
         h("a", { className: "nav-row", href: "#sidebar" }, icon("folder"), h("span", { className: "grow" }, "Coding"), h("span", { className: "count" }, "1"))),
       h("div", { className: "children", id: "kit-inside" }, h("div", {},
-        h("a", { className: "nav-row", href: "#sidebar", style: "--tint:var(--c)" }, icon("code"), h("span", { className: "grow" }, "C programming"))))),
+        h("a", { className: "nav-row", href: "#sidebar", style: "--tint:var(--c)" }, icon("code"), h("span", { className: "grow" }, "Programming"))))),
     () => h("button", { type: "button", className: "nav-action", onclick: said("New subject") }, icon("plus"), "New subject"),
   ]],
   ["Rows to tick off", "The pencil changes the text in place: Enter saves, Escape cancels.", [

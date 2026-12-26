@@ -19,7 +19,7 @@ class UploadCourseTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         path = Path(folder.name)
-        for name, value in (("DB_PATH", path / "study.db"), ("BACKUPS", path / "backups")):
+        for name, value in (("DB_PATH", path / "study.db"), ("BACKUPS", path / "backups"), ("CONTENT", path)):
             patch = mock.patch.object(server, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -44,7 +44,7 @@ class UploadCourseTest(unittest.TestCase):
         self.assertEqual([(t["name"], t["done_day"]) for t in state["topics"]],
                          [("IP", "2026-01-01"), ("DNS", None), ("TCP", None)])
         self.assertEqual([(d["total"], d["learned"]) for d in state["decks"]], [(1, 1)])
-        self.assertEqual((len(state["subjects"]), len(state["files"]), len(state["folders"])), (1, 1, 2))
+        self.assertEqual((len(state["subjects"]), len(state["files"]), len(state["folders"])), (1, 1, 1))
 
     def test_a_mistake_saves_nothing(self):
         with self.assertRaises(ValueError):

@@ -21,7 +21,7 @@ function clock(ms) {
   return `${hours ? `${hours}:` : ""}${two(Math.floor(seconds / 60) % 60)}:${two(seconds % 60)}`;
 }
 
-const timerSubject = (t) => items().find((i) => i.id === t.item) || items()[0];
+const timerSubject = (t) => items().find((i) => i.id === t.item) || items()[0] || { name: "General" };
 
 function startTimer(item, rounds) {
   saved.set("timer", { item, rounds, before: 0, since: Date.now() });
@@ -73,7 +73,7 @@ setInterval(tick, 1000);
 addEventListener("storage", (e) => { if (e.key === "timer" && data) showTimer(); });
 
 function timerCard() {
-  if (timer()) return null;
+  if (timer() || !items().length) return null;
   const subject = h("select", {}, items().map((i) => h("option", { value: i.id }, i.name)));
   const rounds = h("input", { type: "checkbox", className: "switch", role: "switch", checked: saved.get("rounds", false) });
   return card("Study timer", "", h("form", {
