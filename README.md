@@ -118,6 +118,18 @@ Your current data is saved first as `before-restore-….db` in the same folder. 
 Edit `content/spanish.json` (words) and `content/c.json` (chapters). Locally, just
 reload the page. With Docker, run `./deploy.sh` again.
 
+## Upload a course
+
+Write a subject with its topics, flashcards and files as one JSON file, and put it on your Docker
+server over SSH:
+
+```bash
+python3 upload_course.py content/courses/networking.json you@your-server
+```
+
+The format is at the top of `upload_course.py`. Git ignores `content/courses/`, so your courses stay
+private. Your data is backed up first, and uploading a course again keeps your progress.
+
 ## Settings
 
 | Variable | Default | What it does |
