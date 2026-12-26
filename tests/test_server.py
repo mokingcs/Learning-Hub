@@ -45,9 +45,13 @@ class DatabaseTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
-        patch = mock.patch.multiple(server, DB_PATH=self.folder / "study.db", BACKUPS=self.folder / "backups")
+        patch = mock.patch.multiple(server, DB_PATH=self.folder / "study.db", BACKUPS=self.folder / "backups",
+                                    CONTENT=self.folder)
         patch.start()
         self.addCleanup(patch.stop)
+
+    def lessons(self, file, **lessons):
+        (self.folder / f"{file}.json").write_text(json.dumps(lessons), encoding="utf-8")
 
     def open(self):
         db = server.connect()
@@ -112,7 +116,18 @@ class ActionTest(DatabaseTest):
         self.refuses("items/move", item="subject-1", folder_id=99)
         self.refuses("items/move", item="subject-9", folder_id=1)
 
+    def test_courses_come_only_from_your_own_files(self):
+        state = self.act("subjects/add", name="Spanish")
+        self.assertEqual((state["content"], state["folders"], state["places"]), ({}, [], []))
+        self.refuses("own/add", item="python", cards=[{"front": "A", "back": "B"}])
+        self.lessons("python", name="Python basics", chapters=[])
+        self.lessons("notes", something="else")
+        state = self.act("own/add", item="python", cards=[{"front": "A", "back": "B"}])
+        self.assertEqual(state["content"], {"python": {"name": "Python basics", "chapters": []}})
+        self.refuses("subjects/add", name="python basics")
+
     def test_rename_subject_keeps_its_journal(self):
+        self.lessons("spanish", units=[])
         self.act("subjects/add", name="Databses")
         self.act("journal/add", subject="Databses", minutes=30, note="Joins")
         self.act("journal/add", subject="Spanish", minutes=10, note="Hola")
@@ -188,6 +203,7 @@ class ActionTest(DatabaseTest):
         self.refuses("tasks/add", today="today", text="x")
 
     def test_files(self):
+        self.lessons("spanish", units=[])
         for name, data in (("a.pdf", b"no"), ("a.docx", b"no"), ("a.exe", b"MZ"), ("a.apkg", b"no")):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 server.add_file(self.db, "spanish", name, data, DAY)
@@ -222,6 +238,7 @@ class AnkiTest(DatabaseTest):
         self.assertEqual(skipped, 1)
 
     def test_import_again_keeps_progress(self):
+        self.lessons("spanish", units=[])
         self.db = self.open()
         with self.db:
             server.add_file(self.db, "spanish", "Deck.apkg", self.deck("Old"), DAY)
@@ -248,7 +265,7 @@ class UpgradeTest(DatabaseTest):
                 self.assertEqual([tuple(r) for r in db.execute(f"SELECT * FROM {table}")], before[table], table)
             state = server.state(db, DAY)
             self.assertEqual(state["subjects"], [{"id": 1, "name": "Databases", "exam": None}])
-            self.assertEqual([f["name"] for f in state["folders"]], ["Languages", "Coding"])
+            self.assertEqual([f["name"] for f in state["folders"]], [])
 
     def test_version_with_imports(self):
         old = sqlite3.connect(server.DB_PATH)
@@ -376,6 +393,7 @@ class WebTest(DatabaseTest):
         self.assertEqual(self.ask("GET", "/api/state")[0].status, 400)
 
     def test_files_and_backup(self):
+        self.lessons("spanish", units=[])
         pdf = b"%PDF-1.4 test"
         path = f"/api/files/add?item=spanish&name=R%C3%A9sum%C3%A9%0D%0AX.pdf&today={DAY}"
         self.assertEqual(self.ask("POST", path, pdf, kind="application/octet-stream")[0].status, 200)

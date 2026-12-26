@@ -1,7 +1,7 @@
 "use strict";
 // Practising the Spanish words: pick the meaning, or type the Spanish.
 
-const allWords = () => data.content.spanish.units.flatMap((u) => u.words);
+const allWords = () => (data.content.spanish?.units || []).flatMap((u) => u.words);
 const unitOf = (word) => data.content.spanish.units.find((u) => u.words.some((w) => w.es === word.es));
 
 // Every answer brings fresh data, so compare words by their text and not as objects.
@@ -156,7 +156,7 @@ function doneCard(unit) {
 
 function spanishScreen() {
   const { units } = data.content.spanish;
-  if (!units.length) return [header("Spanish", "No lessons yet", folderPicker("spanish")), ownCards("spanish"), materialCard("spanish")];
+  if (!units.length) return [header(data.content.spanish.name, "No lessons yet", folderPicker("spanish")), ownCards("spanish"), materialCard("spanish")];
   if (!units.some((u) => u.id === view.unit)) {
     view.unit = (units.find((u) => u.words.some((w) => !isLearned(w))) || units[0]).id;
     view.question = null;
@@ -168,7 +168,7 @@ function spanishScreen() {
     .filter((w) => w.misses).sort((a, b) => b.misses - a.misses).slice(0, 5);
 
   return [
-    header("Spanish", unit.title, folderPicker("spanish")),
+    header(data.content.spanish.name, unit.title, folderPicker("spanish")),
     cols(
       [
         segmented("How to practise", [["choice", "Pick the meaning"], ["type", "Type the Spanish"]], typing() ? "type" : "choice", (mode) => {
@@ -225,10 +225,10 @@ function reviewScreen() {
   const { left, total, missed, question } = view.review;
   const close = h("a", { className: "button", href: "#spanish" }, "Close");
   if (!total) {
-    return [header("Review", "Spanish", close), card("Nothing to review", "", h("p", { className: "mute" }, "Words come back here when it is time to review them."))];
+    return [header("Review", data.content.spanish.name, close), card("Nothing to review", "", h("p", { className: "mute" }, "Words come back here when it is time to review them."))];
   }
   if (!question) {
-    return [header("Review", "Spanish", close),
+    return [header("Review", data.content.spanish.name, close),
       card("Review done", "", h("div", { className: "big" }, plural(total, "word")),
         missed.size
           ? h("div", {}, h("p", { className: "mute" }, "You missed these the first time:"),

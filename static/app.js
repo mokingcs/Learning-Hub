@@ -132,8 +132,8 @@ async function removeWithUndo(table, row, name) {
 // --- data helpers ---------------------------------------------------------
 
 const isDone = (key) => data.done.some((d) => d.key === key);
-const chaptersDone = () => data.content.c.chapters.filter((c) => isDone(`c:${c.id}`)).length;
-const nextChapter = () => data.content.c.chapters.find((c) => !isDone(`c:${c.id}`));
+const chaptersOf = (id) => data.content[id]?.chapters;
+const nextChapter = (id) => chaptersOf(id).find((c) => !isDone(`${id}:${c.id}`));
 
 function streak() {
   const days = new Set(data.days);
@@ -144,10 +144,10 @@ function streak() {
   return count;
 }
 
-// Every subject: the two built-in ones and your own.
+// Every subject: the lesson files in content/ and the ones you made on the site.
 const items = () => [
-  { id: "spanish", name: "Spanish", color: "var(--es)", icon: "language" },
-  { id: "c", name: "C programming", color: "var(--c)", icon: "code" },
+  ...Object.entries(data.content).map(([id, { name, chapters }]) =>
+    ({ id, name, color: chapters ? "var(--c)" : "var(--es)", icon: chapters ? "code" : "language" })),
   ...data.subjects.map((s) => ({ id: `subject-${s.id}`, name: s.name, color: TINTS[s.id % TINTS.length], icon: "subject" })),
 ];
 const folderOf = (item) => data.places.find((p) => p.item === item)?.folder_id ?? null;
@@ -155,14 +155,14 @@ const itemsIn = (folderId) => items().filter((i) => folderOf(i.id) === folderId)
 
 // How far a subject is, and what to do next in it.
 function progress(id) {
-  if (id === "spanish") {
+  if (id === "spanish" && !chaptersOf(id)) {
     const due = dueWords().length;
     return { done: learnedWords().length, total: allWords().length, unit: "words",
       next: due ? `${plural(due, "word")} to review` : "Practise words", href: due ? "#review" : "#spanish" };
   }
-  if (id === "c") {
-    const chapter = nextChapter();
-    return { done: chaptersDone(), total: data.content.c.chapters.length, unit: "chapters",
+  if (chaptersOf(id)) {
+    const chapter = nextChapter(id);
+    return { done: chaptersOf(id).filter((c) => isDone(`${id}:${c.id}`)).length, total: chaptersOf(id).length, unit: "chapters",
       next: chapter ? `Next: ${chapter.title}` : "All chapters done" };
   }
   const topics = data.topics.filter((t) => `subject-${t.subject_id}` === id);
@@ -442,7 +442,8 @@ function todayScreen() {
     cols(
       [
         examsCard(),
-        card("Continue learning", "", h("div", {}, items().map((i) => {
+        card("Continue learning", "", !items().length && h("p", { className: "mute" }, "Add your first subject to start."),
+          h("div", {}, items().map((i) => {
           const p = progress(i.id);
           return h("a", { className: "row", href: p.href || `#${i.id}` }, itemBadge(i),
             h("div", { className: "grow stack" },
@@ -473,21 +474,22 @@ function todayScreen() {
   ];
 }
 
-function cScreen() {
-  const { chapters } = data.content.c;
-  if (!chapters.length) return [header("C programming", "No lessons yet", folderPicker("c")), ownCards("c"), materialCard("c")];
-  const chapter = chapters.find((c) => c.id === view.chapter) || nextChapter() || chapters[chapters.length - 1];
-  view.chapter = chapter.id;
-  const key = `c:${chapter.id}`;
+function chaptersScreen(id) {
+  const { name, run, chapters } = data.content[id];
+  if (!chapters.length) return [header(name, "No lessons yet", folderPicker(id)), ownCards(id), materialCard(id)];
+  // Two courses can use the same chapter id, so remember which course is open too.
+  const chapter = chapters.find((c) => `${id}:${c.id}` === view.chapter) || nextChapter(id) || chapters[chapters.length - 1];
+  const key = `${id}:${chapter.id}`;
+  if (view.chapter !== key) Object.assign(view, { chapter: key, hint: false });
 
   return [
-    header("C programming", amount(progress("c")), folderPicker("c")),
+    header(name, amount(progress(id)), folderPicker(id)),
     cols(
       card(chapter.title, isDone(key) ? "Done" : "To do",
         h("p", {}, chapter.explain),
         h("p", {}, h("strong", {}, "Exercise: "), chapter.task),
         h("pre", { tabIndex: 0 }, chapter.code),
-        h("div", { className: "mute" }, "Save this as main.c on your computer, then run: cc -Wall main.c -o main && ./main"),
+        run && h("div", { className: "mute" }, run),
         view.hint && h("div", { className: "note" }, `Hint: ${chapter.hint}`),
         h("div", { className: "actions" },
           button(isDone(key) ? "Mark as not done" : "Mark as done", () => post("done/toggle", { key }), isDone(key) ? "" : "primary"),
@@ -495,9 +497,9 @@ function cScreen() {
       [card("Chapters", "", h("div", {}, chapters.map((c, i) =>
         h("button", {
           type: "button", className: "row", "aria-current": c.id === chapter.id ? "true" : null,
-          onclick: () => { view.chapter = c.id; view.hint = false; render(); scrollTo(0, 0); },
+          onclick: () => { view.chapter = `${id}:${c.id}`; view.hint = false; render(); scrollTo(0, 0); },
         }, h("span", { className: "grow" }, `${i + 1}. ${c.title}`),
-          isDone(`c:${c.id}`) ? h("span", { className: "mute" }, "Done") : icon("chevron", 16))))), ownCards("c"), materialCard("c")]),
+          isDone(`${id}:${c.id}`) ? h("span", { className: "mute" }, "Done") : icon("chevron", 16))))), ownCards(id), materialCard(id)]),
   ];
 }
 
@@ -511,7 +513,7 @@ function exportNotes() {
 }
 
 // The fields of a journal entry, for a new one and to change an old one.
-function entryFields({ subject = "Spanish", minutes = 25, note = "" }) {
+function entryFields({ subject = subjectNames()[0] || "General", minutes = 25, note = "" }) {
   const names = [...new Set([...subjectNames(), subject])];  // the subject may be deleted by now
   const fields = {
     subject: h("select", {}, names.map((n) => h("option", {}, n))),
@@ -608,7 +610,7 @@ function subjectScreen(subject) {
 function settingsScreen() {
   return [
     header("Settings", "Practice settings are for this browser only"),
-    card("Practice", "", h("div", {},
+    data.content.spanish && card("Practice", "", h("div", {},
       canSpeak()
         ? toggleRow("Say each Spanish word automatically", saved.get("autoplay", false), (on) => saved.set("autoplay", on))
         : h("p", { className: "mute" }, "This device has no Spanish voice, so words cannot be read aloud."))),
@@ -695,14 +697,16 @@ function render() {
 
   const subject = data.subjects.find((s) => `subject-${s.id}` === route);
   const folder = data.folders.find((f) => `folder-${f.id}` === route);
-  const screen = hash === "review" ? reviewScreen
+  const screen = hash === "review" && data.content.spanish ? reviewScreen
     : practising ? () => cardsScreen(practising)
     : subject ? () => subjectScreen(subject)
     : folder ? () => folderScreen(folder)
-    : { spanish: spanishScreen, c: cScreen, journal: journalScreen, settings: settingsScreen }[route] || todayScreen;
+    : chaptersOf(route) ? () => chaptersScreen(route)
+    : route === "spanish" && data.content.spanish ? spanishScreen
+    : { journal: journalScreen, settings: settingsScreen }[route] || todayScreen;
   showTimer();
   const main = document.getElementById("main");
-  main.replaceChildren(...screen());
+  main.replaceChildren(...screen().filter(Boolean));
   document.getElementById("topbar-title").textContent = main.querySelector("h1").textContent;
   // Everything was rebuilt, so put keyboard focus back where it was.
   const again = focused && document.getElementById(focused);
